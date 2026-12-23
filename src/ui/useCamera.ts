@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CameraErrorKind } from '../scan/camera'
 import {
   cameraProfile,
@@ -53,10 +53,14 @@ export function useCamera(): CameraApi {
     }
   }, [facing])
 
-  const videoRef = (el: HTMLVideoElement | null) => {
+  // Stable identity matters: React re-runs a changed ref callback on every
+  // render, and re-assigning `srcObject` resets the video. That happened
+  // several times a second during a scan, and a Capture tap landing in the
+  // gap found no frame and was silently dropped.
+  const videoRef = useCallback((el: HTMLVideoElement | null) => {
     videoElRef.current = el
     if (el && streamRef.current) el.srcObject = streamRef.current
-  }
+  }, [])
 
   return { videoRef, status, errorKind, mirrored }
 }

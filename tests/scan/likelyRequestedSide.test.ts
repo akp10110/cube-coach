@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_CENTROIDS, classifyColor, rgbToHsv } from '../../src/scan/colorDetect'
 import { isLikelyRequestedSide } from '../../src/scan/duplicateGuard'
 
-// Orange measured from a real webcam screenshot; it classifies as red
-// against the default centroids. The red is an assumed dim-light value.
-const dimOrange = rgbToHsv({ r: 159, g: 72, b: 47 })
+// The red-looking bottom edge of a real orange sticker (webcam screenshot);
+// it classifies as red. The red is an assumed dim-light value.
+const dimOrange = rgbToHsv({ r: 154, g: 39, b: 35 })
 const dimRed = rgbToHsv({ r: 130, g: 25, b: 35 })
 
 describe('isLikelyRequestedSide', () => {

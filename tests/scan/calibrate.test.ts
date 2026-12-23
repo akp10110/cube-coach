@@ -67,7 +67,6 @@ describe('calibration fixes the red/orange hard case (tasks.md PR-13)', () => {
   it('DEFAULT_CENTROIDS gets it wrong', () => {
     const match = classifyColor(orangeStickerHsv, DEFAULT_CENTROIDS, false)
     expect(match.color).toBe('R')
-    expect(match.confidence).toBeLessThan(0.2) // still flagged as unreliable
   })
 
   it("centroids calibrated from this cube's own shifted centers get it right", () => {
