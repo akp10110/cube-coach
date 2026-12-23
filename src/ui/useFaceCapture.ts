@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Face } from '../core/types'
 import { FACE_ORDER } from '../core/facelets'
-import type { ClassificationDebugInfo, ColorMatch, HSV, StickerSample } from '../scan/colorDetect'
+import type { ClassificationDebugInfo, ClassifiedSticker, ColorMatch, HSV, StickerSample } from '../scan/colorDetect'
 import { DEFAULT_CENTROIDS, classifyColorDebug, classifySticker, sampleGrid } from '../scan/colorDetect'
 import { calibrateFromCenters, isFullyCalibrated } from '../scan/calibrate'
 import { evaluateCapture } from '../scan/captureEligibility'
+import { isLikelyRequestedSide } from '../scan/duplicateGuard'
 import { CAPTURE_ORDER } from './scanInstructions'
+import { TARGET_INSET_FRACTION } from './scanGeometry'
 
 const SAMPLE_INTERVAL_MS = 200
 /** Sampling resolution for the hidden crop canvas — independent of the
@@ -101,14 +103,29 @@ export function computeCoverCrop(
   return { sx: (videoWidth - side) / 2, sy: (videoHeight - side) / 2, side }
 }
 
+/** The part of the video frame inside the on-screen corner brackets: the
+ *  `object-fit: cover` square from `computeCoverCrop`, shrunk on every side
+ *  by `insetFraction` of its side. `sampleGrid` splits whatever it is given
+ *  into thirds, so this crop is what makes its nine cells line up with the
+ *  brackets and live dots rather than with the whole viewfinder. */
+export function computeTargetCrop(
+  videoWidth: number,
+  videoHeight: number,
+  insetFraction: number,
+): { sx: number; sy: number; side: number } {
+  const cover = computeCoverCrop(videoWidth, videoHeight)
+  const inset = cover.side * insetFraction
+  return { sx: cover.sx + inset, sy: cover.sy + inset, side: cover.side - inset * 2 }
+}
+
 /**
- * Draws the current video frame's centered-square crop onto `canvas` at
+ * Draws the in-bracket part of the current video frame onto `canvas` at
  * `SAMPLE_SIZE` and returns the resulting `ImageData` — the single frame
  * source for both the live classification tick and the shutter capture.
  */
 function drawVideoFrame(video: HTMLVideoElement, canvas: HTMLCanvasElement): ImageData | null {
   if (video.readyState < 2 || !video.videoWidth) return null
-  const { sx, sy, side } = computeCoverCrop(video.videoWidth, video.videoHeight)
+  const { sx, sy, side } = computeTargetCrop(video.videoWidth, video.videoHeight, TARGET_INSET_FRACTION)
   canvas.width = SAMPLE_SIZE
   canvas.height = SAMPLE_SIZE
   const ctx = canvas.getContext('2d')
@@ -124,7 +141,7 @@ export function classifyFrame(
   samples: readonly StickerSample[],
   centroids: Readonly<Record<Face, HSV>>,
   calibrated: boolean,
-): ColorMatch[] {
+): ClassifiedSticker[] {
   return samples.map((s) => classifySticker(s, centroids, calibrated))
 }
 
@@ -149,7 +166,7 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
   const hiddenCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [cursorIndex, setCursorIndex] = useState(0)
   const [storedFaces, setStoredFaces] = useState<Partial<Record<Face, StoredReading>>>({})
-  const [liveStickers, setLiveStickers] = useState<ColorMatch[] | null>(null)
+  const [liveStickers, setLiveStickers] = useState<ClassifiedSticker[] | null>(null)
   const [liveDebug, setLiveDebug] = useState<ClassificationDebugInfo[] | null>(null)
 
   const currentFace = captureOrder[cursorIndex] ?? null
@@ -213,14 +230,27 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
     return [...own, ...prior]
   }, [faces, options.priorFaces])
 
+  /** The one duplicate check — shared by the live notice and the shutter. */
+  const findDuplicate = useCallback(
+    (stickers: readonly ClassifiedSticker[], face: Face): string | null => {
+      const capturedCenters = FACE_ORDER.flatMap((f) => {
+        const stored = storedFaces[f]
+        return stored ? [stored.samples[4].hsv] : []
+      })
+      if (isLikelyRequestedSide(stickers[4].hsv, face, centroids, capturedCenters)) return null
+      return evaluateCapture(
+        { classifications: stickers.map((s) => s.color), confidences: stickers.map((s) => s.confidence) },
+        existingCenters,
+        face,
+      ).duplicateMessage
+    },
+    [storedFaces, centroids, existingCenters],
+  )
+
   const duplicateMessage = useMemo(() => {
     if (!currentFace || mode !== 'live' || !liveStickers) return null
-    return evaluateCapture(
-      { classifications: liveStickers.map((s) => s.color), confidences: liveStickers.map((s) => s.confidence) },
-      existingCenters,
-      currentFace,
-    ).duplicateMessage
-  }, [currentFace, mode, liveStickers, existingCenters])
+    return findDuplicate(liveStickers, currentFace)
+  }, [currentFace, mode, liveStickers, findDuplicate])
 
   useEffect(() => {
     if (!active) return undefined
@@ -255,15 +285,10 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
     if (!image) return
     const samples = sampleGrid(image)
     const classified = classifyFrame(samples, centroids, calibrated)
-    const { duplicateMessage: blockedBy } = evaluateCapture(
-      { classifications: classified.map((c) => c.color), confidences: classified.map((c) => c.confidence) },
-      existingCenters,
-      currentFace,
-    )
-    if (blockedBy) return
+    if (findDuplicate(classified, currentFace)) return
 
     setStoredFaces((prev) => ({ ...prev, [currentFace]: { samples, overrides: {} } }))
-  }, [mode, currentFace, centroids, calibrated, existingCenters])
+  }, [mode, currentFace, centroids, calibrated, findDuplicate])
 
   const retake = useCallback(() => {
     if (!currentFace || !storedFaces[currentFace]) return

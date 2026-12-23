@@ -87,7 +87,7 @@ const HUE_WEIGHT = 1.0
 const SATURATION_WEIGHT = 2.0
 const VALUE_WEIGHT = 0.4
 
-function colorDistance(a: HSV, b: HSV): number {
+export function colorDistance(a: HSV, b: HSV): number {
   const dh = hueDistance(a.h, b.h) / 180
   const ds = Math.abs(a.s - b.s)
   const dv = Math.abs(a.v - b.v)

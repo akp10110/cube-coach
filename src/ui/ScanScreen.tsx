@@ -9,11 +9,8 @@ import { useCamera } from './useCamera'
 import { useFaceCapture } from './useFaceCapture'
 import type { CapturedFace, CaptureMode } from './useFaceCapture'
 import { useScanCubePreview } from './useScanCubePreview'
+import { GUIDE_SIZE, TARGET_INSET, overlayColumn } from './scanGeometry'
 
-/** Square viewfinder side length in CSS pixels (design-mocks.html screen 3). */
-const GUIDE_SIZE = 260
-/** Inset of the corner brackets / live-dots grid from the viewport edge. */
-const TARGET_INSET = 36
 const BRACKET_ARM = 26
 
 /** L-shaped corner brackets framing the target face — deliberately NOT a
@@ -43,11 +40,18 @@ function drawBrackets(ctx: CanvasRenderingContext2D, size: number): void {
 }
 
 /** Small per-cell dots showing the live classification, behind a
- *  default-off toggle (PR-26) — a lighter-weight hint than a full grid. */
-function drawLiveDots(ctx: CanvasRenderingContext2D, size: number, stickers: readonly ColorMatch[]): void {
+ *  default-off toggle (PR-26) — a lighter-weight hint than a full grid.
+ *  `mirrored` must match the video's CSS mirroring so each dot sits over
+ *  the sticker it was sampled from (see `overlayColumn`). */
+function drawLiveDots(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  stickers: readonly ColorMatch[],
+  mirrored: boolean,
+): void {
   const cell = (size - TARGET_INSET * 2) / 3
   stickers.forEach((sticker, i) => {
-    const col = i % 3
+    const col = overlayColumn(i, mirrored)
     const row = Math.floor(i / 3)
     const cx = TARGET_INSET + cell * (col + 0.5)
     const cy = TARGET_INSET + cell * (row + 0.5)
@@ -163,8 +167,8 @@ export function ScanScreen({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, GUIDE_SIZE, GUIDE_SIZE)
     drawBrackets(ctx, GUIDE_SIZE)
-    if (showLiveDots && liveStickers) drawLiveDots(ctx, GUIDE_SIZE, liveStickers)
-  }, [status, liveStickers, showLiveDots])
+    if (showLiveDots && liveStickers) drawLiveDots(ctx, GUIDE_SIZE, liveStickers, mirrored)
+  }, [status, liveStickers, showLiveDots, mirrored])
 
   useEffect(() => {
     if (isComplete) onScanComplete({ faces, centroids, calibrated })
