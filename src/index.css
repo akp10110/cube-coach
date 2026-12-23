@@ -628,18 +628,48 @@ body {
 }
 
 .validation-banner {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
   background: rgba(239, 159, 39, 0.12);
   border-radius: 10px;
   padding: 10px 12px;
   margin-bottom: 12px;
 }
 
+.rescan-sides {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.rescan-sides button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--cc-text);
+  background: none;
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.rescan-sides i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+}
+
+.turned-note {
+  margin: 0 0 12px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--cc-accent-text);
+}
+
 .validation-banner p {
   margin: 0;
-  font-size: 12px;
+  font-size: 14px;
   color: #f3c36b;
   line-height: 1.5;
 }

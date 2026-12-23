@@ -4,6 +4,7 @@ import { SOLVED } from './core/types'
 import { FACE_ORDER, facesToFaceletString, lowConfidencePositions } from './core/facelets'
 import { LOW_CONFIDENCE_THRESHOLD } from './scan/colorDetect'
 import { CAPTURE_ORDER } from './ui/scanInstructions'
+import type { ReviewPhoto } from './ui/EditScreen'
 import { EditScreen } from './ui/EditScreen'
 import { ScanScreen } from './ui/ScanScreen'
 import { SolveScreen } from './ui/SolveScreen'
@@ -26,7 +27,7 @@ function App() {
   const [screen, setScreen] = useState<Screen>(() => initialScreen(scanSession.session))
   // Memory only: photos are too big for sessionStorage, and nothing breaks
   // without them after a reload.
-  const [photos, setPhotos] = useState<Partial<Record<Face, string>>>({})
+  const [photos, setPhotos] = useState<Partial<Record<Face, ReviewPhoto>>>({})
   const [solveState, setSolveState] = useState<FaceletString>(SOLVED)
 
   if (screen === 'scan') {
@@ -39,7 +40,8 @@ function App() {
         seedCentroids={scanSession.session.calibration}
         seedCalibrated={!!scanSession.session.calibration}
         onScanComplete={({ faces, photos: newPhotos, centroids, calibrated }) => {
-          setPhotos((prev) => ({ ...prev, ...newPhotos }))
+          const taken = Object.entries(newPhotos).map(([face, url]) => [face, { url, turns: 0 }])
+          setPhotos((prev) => ({ ...prev, ...Object.fromEntries(taken) }))
           scanSession.recordFaces(faces, calibrated ? centroids : undefined)
           setScreen('review')
         }}
@@ -54,7 +56,15 @@ function App() {
         initialState={facesToFaceletString(faces)}
         lowConfidencePositions={new Set(lowConfidencePositions(faces, LOW_CONFIDENCE_THRESHOLD))}
         photos={photos}
-        onRescanFace={(face, state, unsure) => {
+        onRescanFace={(face, state, unsure, turns) => {
+          setPhotos((prev) =>
+            Object.fromEntries(
+              Object.entries(prev).map(([side, photo]) => [
+                side,
+                { ...photo, turns: photo.turns + turns[side as Face] },
+              ]),
+            ),
+          )
           scanSession.recordFaces(reviewToFaces(state, unsure))
           scanSession.clearFace(face)
           setScreen('scan')

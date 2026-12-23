@@ -10,6 +10,8 @@ export interface ConfirmStickerProps {
   color: Face
   /** That face's captured photo; missing after a page reload. */
   photo: string | undefined
+  /** Clockwise quarter turns that show the photo the way the side now is. */
+  photoTurns: number
   remaining: number
   /** Called with the right color, whether it was kept or changed. */
   onConfirm: (color: Face) => void
@@ -24,6 +26,7 @@ export function ConfirmSticker({
   index,
   color,
   photo,
+  photoTurns,
   remaining,
   onConfirm,
   onConfirmAll,
@@ -36,7 +39,11 @@ export function ConfirmSticker({
     <section className="confirm-card" aria-label="Check unsure stickers">
       {photo && (
         <div className="confirm-photo">
-          <img src={photo} alt={`Your photo of the ${FACE_COLOR_NAMES[face]} side`} />
+          <img
+            style={{ transform: `rotate(${photoTurns * 90}deg)` }}
+            src={photo}
+            alt={`Your photo of the ${FACE_COLOR_NAMES[face]} side`}
+          />
           <span
             style={{
               left: percent(TARGET_INSET_FRACTION + cell * (index % 3)),

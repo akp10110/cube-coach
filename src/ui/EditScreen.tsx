@@ -1,14 +1,22 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Face, FaceletString } from '../core/types'
 import { SOLVED } from '../core/types'
-import { FACE_ORDER, FACE_POSITIONS, faceOf, setFaceletAt } from '../core/facelets'
-import { localizeIssue, validate } from '../core/validate'
+import { FACE_ORDER, FACE_POSITIONS, faceOf } from '../core/facelets'
+import type { SideTurns } from '../core/turnedSides'
+import { turnedFaces } from '../core/turnedSides'
+import { validate } from '../core/validate'
 import { FACE_COLOR_NAMES, STICKER_COLORS } from '../render/colors'
 import { CROSS_LAYOUT } from './crossLayout'
 import { ConfirmSticker } from './ConfirmSticker'
-import { describeIssue } from './describeIssue'
-import { describeProblemPieces } from './describeProblemPieces'
 import { stickersToCheck } from './reviewFaces'
+import { findReviewProblem, nameSides } from './reviewProblem'
+import { setReviewSticker, startReview, straighten } from './reviewState'
+
+/** A side's photo, and the clockwise quarter turns to show it upright. */
+export interface ReviewPhoto {
+  url: string
+  turns: number
+}
 
 export interface EditScreenProps {
   /** Called with the validated cube state once the user confirms it. */
@@ -20,17 +28,24 @@ export interface EditScreenProps {
   lowConfidencePositions?: ReadonlySet<number>
   /** PR-15: present when arriving from a scan review; offers picking a face
    *  to rescan instead of correcting it by hand. Gets the current colors and
-   *  what is still unsure, so fixes made here aren't lost. */
-  onRescanFace?: (face: Face, state: FaceletString, unsure: ReadonlySet<number>) => void
+   *  what is still unsure, so fixes made here aren't lost, and how far each
+   *  side was turned since `photos` were taken. */
+  onRescanFace?: (
+    face: Face,
+    state: FaceletString,
+    unsure: ReadonlySet<number>,
+    turns: SideTurns,
+  ) => void
   /** Each scanned face's photo, shown next to the sticker being confirmed. */
-  photos?: Partial<Record<Face, string>>
+  photos?: Partial<Record<Face, ReviewPhoto>>
 }
 
 /** PR-10/15: the unfolded cube editor — manual color entry (the permanent
  *  fallback to camera scanning, D7/Phase 5) and, reusing this same
  *  component, the post-scan review screen. Centers stay fixed since they
  *  define the color scheme (D3); every other sticker is paintable from the
- *  6-color palette. A live `validate()` banner gates "Solve this cube". */
+ *  6-color palette. A live banner with the one
+ *  most useful problem gates "Solve this cube". */
 export function EditScreen({
   onSolveThisCube,
   initialState,
@@ -38,31 +53,37 @@ export function EditScreen({
   onRescanFace,
   photos,
 }: EditScreenProps) {
-  const [state, setState] = useState<FaceletString>(initialState ?? SOLVED)
+  const fromScan = lowConfidencePositions !== undefined
+  const [review, setReview] = useState(() => {
+    const scanned = startReview(initialState ?? SOLVED, lowConfidencePositions)
+    return fromScan ? straighten(scanned) : scanned
+  })
+  const { state, confirmed, turns } = review
   const [selectedColor, setSelectedColor] = useState<Face>('U')
-  const [confirmed, setConfirmed] = useState<ReadonlySet<number>>(new Set())
   const [pickingRescanFace, setPickingRescanFace] = useState(false)
 
-  const result = validate(state)
-  const firstIssue = result.issues[0] ?? null
+  const solvable = useMemo(() => validate(state).ok, [state])
+  const problem = useMemo(() => findReviewProblem(state, fromScan), [state, fromScan])
+  const turned = turnedFaces(turns)
 
-  // PR-11: the offending stickers for the banner's issue, where it can be
-  // localized to specific pieces (bad piece, twisted corner, flipped edge).
-  const issuePositions = firstIssue ? localizeIssue(state, firstIssue) : []
-  const problemPositions = new Set(issuePositions)
-  const unsurePositions = new Set(
-    [...(lowConfidencePositions ?? [])].filter((position) => !confirmed.has(position)),
-  )
-  const toCheck = lowConfidencePositions
-    ? stickersToCheck(state, lowConfidencePositions, confirmed)
-    : []
+  const problemPositions = new Set(problem?.positions)
+  const unsurePositions = new Set([...review.unsure].filter((position) => !confirmed.has(position)))
+  // With whole sides turned, every piece looks wrong; asking about them all
+  // would be dozens of questions with nothing to fix.
+  const toCheck = !fromScan
+    ? []
+    : problem?.wholeSides
+      ? [...unsurePositions]
+      : stickersToCheck(state, review.unsure, confirmed)
   const asking = toCheck.length > 0 ? toCheck[0] : undefined
   const askingFace = asking === undefined ? undefined : FACE_ORDER[Math.floor(asking / 9)]
 
   function setSticker(face: Face, index: number, color: Face) {
     if (index === 4) return // centers are fixed
-    setState((prev) => setFaceletAt(prev, face, index, color))
-    setConfirmed((prev) => new Set(prev).add(FACE_POSITIONS[face][index]))
+    setReview((prev) => {
+      const next = setReviewSticker(prev, face, index, color)
+      return fromScan ? straighten(next) : next
+    })
   }
 
   return (
@@ -135,28 +156,42 @@ export function EditScreen({
             face={askingFace}
             index={asking % 9}
             color={state[asking] as Face}
-            photo={photos?.[askingFace]}
+            photo={photos?.[askingFace]?.url}
             remaining={toCheck.length}
             onConfirm={(color) => setSticker(askingFace, asking % 9, color)}
+            photoTurns={(photos?.[askingFace]?.turns ?? 0) + turns[askingFace]}
             onConfirmAll={
-              firstIssue
-                ? undefined
-                : () =>
-                    setConfirmed((prev) => new Set([...prev, ...(lowConfidencePositions ?? [])]))
+              solvable
+                ? () =>
+                    setReview((prev) => ({
+                      ...prev,
+                      confirmed: new Set([...prev.confirmed, ...prev.unsure]),
+                    }))
+                : undefined
             }
           />
         )}
 
-        {firstIssue && (
+        {solvable && turned.length > 0 && (
+          <p className="turned-note">We turned the {nameSides(turned)} to match your cube.</p>
+        )}
+
+        {problem && (
           <div className="validation-banner">
-            <p>
-              {(firstIssue.kind === 'invalid-piece' && describeProblemPieces(state)) ||
-                describeIssue(firstIssue)}
-            </p>
-            {onRescanFace && asking === undefined && (
-              <p>
-                Compare each side with your cube and tap any sticker that differs, or rescan a face.
-              </p>
+            <p>{problem.message}</p>
+            {onRescanFace && problem.sides.length > 0 && (
+              <div className="rescan-sides">
+                {problem.sides.map((face) => (
+                  <button
+                    key={face}
+                    type="button"
+                    onClick={() => onRescanFace(face, state, unsurePositions, turns)}
+                  >
+                    <i style={{ background: STICKER_COLORS[face] }} aria-hidden="true" />
+                    Rescan {FACE_COLOR_NAMES[face]}
+                  </button>
+                ))}
+              </div>
             )}
           </div>
         )}
@@ -171,7 +206,7 @@ export function EditScreen({
                   className="palette-swatch"
                   style={{ background: STICKER_COLORS[face] }}
                   aria-label={`Rescan ${FACE_COLOR_NAMES[face]}`}
-                  onClick={() => onRescanFace(face, state, unsurePositions)}
+                  onClick={() => onRescanFace(face, state, unsurePositions, turns)}
                 />
               ))}
             </div>
@@ -181,11 +216,7 @@ export function EditScreen({
             </button>
           ))}
 
-        <button
-          className="btn-primary"
-          disabled={!result.ok}
-          onClick={() => onSolveThisCube(state)}
-        >
+        <button className="btn-primary" disabled={!solvable} onClick={() => onSolveThisCube(state)}>
           Solve this cube
         </button>
       </div>
