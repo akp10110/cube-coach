@@ -449,6 +449,10 @@ export function isSolved(s: FaceletString): boolean;
 - **Why:** a real scan read all 54 colors right, but red, orange and blue were held a quarter turn round. The top color was only in a sentence.
 - Colored "WHITE side up" bar above the nine boxes, a shorter instruction with swatches, and a reminder on sides where the top color changes (red, yellow, orange).
 
+#### ☑ PR-33 `[O]` Turn sides that were held wrongly, one short message
+- **Turned sides (`src/core/turnedSides.ts`):** tries all 4^6 ways the sides could have been held. Exactly one possible cube: apply it and say which sides were turned. Several: name the sides to rescan, never guess.
+- **One problem at a time (`findReviewProblem`):** one sentence, one outlined piece. When too many pieces are wrong for a few misreads, no outlines and no sticker questions, only which sides to rescan.
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)

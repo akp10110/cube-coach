@@ -2,23 +2,76 @@ import { describe, expect, it } from 'vitest'
 import { SOLVED } from '../../src/core/types'
 import { facesToFaceletString, lowConfidencePositions } from '../../src/core/facelets'
 import { validate } from '../../src/core/validate'
-import { describeProblemPieces } from '../../src/ui/describeProblemPieces'
+import { applyMoves } from '../../src/core/moves'
+import { NO_TURNS, searchTurns, turnSides, turnedFaces } from '../../src/core/turnedSides'
+import { findReviewProblem } from '../../src/ui/reviewProblem'
+import { startReview, straighten } from '../../src/ui/reviewState'
 import { reviewToFaces, stickersToCheck } from '../../src/ui/reviewFaces'
 
 /** A real scan that ended with D7 and B8 holding each other's colors. */
 const REAL_MIX_UP =
   'FFURURUBR' + 'UULURBRRU' + 'LLBFFBRUF' + 'BLDDDDUFF' + 'DBBDLLDFD' + 'FRLDBLRBL'
 
-describe('describeProblemPieces', () => {
-  it('names both impossible pieces from a real scan', () => {
-    expect(describeProblemPieces(REAL_MIX_UP)).toBe(
-      "These pieces can't be right: the white, yellow and orange corner; the green and blue edge. " +
-        'Look for them outlined in pink.',
-    )
+/** A real scan: every color right, but red, orange and blue held turned. */
+const REAL_TURNED =
+  'FLLDULRFF' + 'BRRBRRLBF' + 'BLUBFDUDL' + 'RFDUDBBDB' + 'DUFLLRRFL' + 'DUUUBRDFU'
+
+describe('straighten', () => {
+  it('turns the three sides a real scan had wrong, and nothing else', () => {
+    const review = straighten(startReview(REAL_TURNED))
+    expect(validate(review.state).ok).toBe(true)
+    expect(turnedFaces(review.turns)).toEqual(['R', 'L', 'B'])
+    expect(findReviewProblem(review.state, true)).toBeNull()
   })
 
-  it('says nothing when every piece is possible', () => {
-    expect(describeProblemPieces(SOLVED)).toBeNull()
+  it('moves unsure and confirmed stickers along with their side', () => {
+    // Red's bottom left (15) belongs top left (9); green (18) stays.
+    const review = straighten({
+      ...startReview(REAL_TURNED, new Set([15, 18])),
+      confirmed: new Set([15]),
+    })
+    expect([...review.unsure].sort((a, b) => a - b)).toEqual([9, 18])
+    expect([...review.confirmed]).toEqual([9])
+    expect(review.state[9]).toBe(REAL_TURNED[15])
+  })
+
+  it('leaves a possible cube alone', () => {
+    const review = startReview(SOLVED)
+    expect(straighten(review)).toBe(review)
+  })
+
+  it('does not guess when several ways of turning would work', () => {
+    // One layer turned from solved, with two sides then held upside down.
+    const review = startReview(turnSides(applyMoves(SOLVED, ['R']), { ...NO_TURNS, F: 2, B: 1 }))
+    expect(searchTurns(review.state).solutions.length).toBeGreaterThan(1)
+    expect(straighten(review)).toBe(review)
+    const problem = findReviewProblem(review.state, true)!
+    expect(problem.sides).toEqual(expect.arrayContaining(['F', 'B']))
+    expect(problem.positions).toEqual([])
+  })
+})
+
+describe('findReviewProblem', () => {
+  it('names and outlines one piece at a time', () => {
+    expect(findReviewProblem(REAL_MIX_UP, true)).toMatchObject({
+      message: "The white, yellow and orange corner can't be right.",
+      positions: [33, 42, 53],
+      wholeSides: false,
+    })
+  })
+
+  it('names the turned sides, without outlines, when a misread hides the answer', () => {
+    const misread = REAL_TURNED.replace(/^FL/, 'LF')
+    expect(findReviewProblem(misread, true)).toMatchObject({
+      message:
+        'The red, orange and blue sides may be turned. Rescan them with the top color shown.',
+      positions: [],
+      sides: ['R', 'L', 'B'],
+    })
+  })
+
+  it('never talks about turned sides when painting by hand', () => {
+    expect(findReviewProblem(REAL_TURNED, false)).toMatchObject({ sides: [], wholeSides: false })
   })
 })
 
