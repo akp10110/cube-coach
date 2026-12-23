@@ -1,7 +1,8 @@
 import type { Face } from '../core/types'
 import { FACE_ORDER } from '../core/facelets'
+import { validate } from '../core/validate'
 import type { ColorMatch, HSV, StickerSample } from './colorDetect'
-import { classifySticker, colorCosts } from './colorDetect'
+import { LOW_CONFIDENCE_THRESHOLD, classifySticker, colorCosts } from './colorDetect'
 
 /**
  * Judges a finished scan's 54 stickers together instead of one at a time. A
@@ -96,6 +97,34 @@ function assignNineEach(
   }
 }
 
+/**
+ * One misread breaks nine-of-each, so the rule moves a second, innocent
+ * sticker to make up the numbers: two wrong stickers with each other's
+ * colors. If the cube is impossible and exactly one swap of two stickers
+ * makes it possible, that swap is the answer. With several candidates it
+ * would be a guess, so nothing changes and the user is asked instead. At
+ * least one of the two must already be in doubt.
+ */
+function findOnlySwap(colors: readonly ColorMatch[], locked: readonly boolean[]): [number, number] | null {
+  const letters = colors.map((c) => c.color)
+  if (validate(letters.join('')).ok) return null
+  let found: [number, number] | null = null
+  for (let i = 0; i < letters.length; i++) {
+    for (let j = i + 1; j < letters.length; j++) {
+      if (locked[i] || locked[j] || letters[i] === letters[j]) continue
+      const swapped = [...letters]
+      swapped[i] = letters[j]
+      swapped[j] = letters[i]
+      if (!validate(swapped.join('')).ok) continue
+      if (found) return null
+      found = [i, j]
+    }
+  }
+  if (!found) return null
+  const inDoubt = found.some((i) => colors[i].confidence < LOW_CONFIDENCE_THRESHOLD)
+  return inDoubt ? found : null
+}
+
 export function resolveCube(readings: Readonly<Record<Face, FaceReading>>): ResolvedCube {
   const stickers: Sticker[] = FACE_ORDER.flatMap((face) =>
     readings[face].samples.map((sample, i) => ({
@@ -130,6 +159,19 @@ export function resolveCube(readings: Readonly<Record<Face, FaceReading>>): Reso
       ? { color: alone.color, confidence: alone.confidence }
       : { color: assigned[i], confidence: Math.min(alone.confidence, REASSIGNED_CONFIDENCE) }
   })
+
+  const swap = findOnlySwap(
+    matches,
+    stickers.map(({ fixed }) => fixed !== undefined),
+  )
+  if (swap) {
+    const [i, j] = swap
+    const color = matches[i].color
+    // Unsure on purpose: the user should see and confirm what was changed.
+    matches[i] = { color: matches[j].color, confidence: REASSIGNED_CONFIDENCE }
+    matches[j] = { color, confidence: REASSIGNED_CONFIDENCE }
+  }
+
   return {
     faces: Object.fromEntries(
       FACE_ORDER.map((face, f) => [face, matches.slice(f * PER_COLOR, (f + 1) * PER_COLOR)]),

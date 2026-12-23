@@ -130,4 +130,39 @@ describe('resolveCube', () => {
     const cube = resolveCube(readings)
     expect(cube.faces[reds[0][0]][reds[0][1]]).toEqual({ color: 'U', confidence: 1 })
   })
+
+  describe('mix-ups fixed by the possible-cube rule', () => {
+    /** The cube from a real scan that ended with two stickers swapped. */
+    const REAL = 'FFURURUBR' + 'UULURBRRU' + 'LLBFFBRUF' + 'BLDDDDBFF' + 'DBBDLLDFD' + 'FRLDBLRUL'
+    const realScan = (misread: Record<number, HSV>) =>
+      Object.fromEntries(
+        FACE_ORDER.map((face, f) => [
+          face,
+          {
+            samples: faceOf(REAL, face).map((c, i) => ({
+              hsv: misread[f * 9 + i] ?? WEBCAM[c],
+              rgb: { r: 0, g: 0, b: 0 },
+              variance: 0,
+            })),
+            overrides: {},
+          },
+        ]),
+      ) as Record<Face, FaceReading>
+    const D7 = 27 + 6
+    const B8 = 45 + 7
+
+    it('undoes the real mix-up: a blue read as plastic that turned a white blue', () => {
+      // D7 came out white; B8, slightly tinted, was then pushed to blue.
+      const cube = resolveCube(realScan({ [D7]: { h: 40, s: 0.14, v: 0.7 }, [B8]: { h: 215, s: 0.3, v: 0.6 } }))
+      expect(read(cube)).toBe(REAL)
+      expect(cube.faces.D[6].confidence).toBeLessThan(LOW_CONFIDENCE_THRESHOLD)
+      expect(cube.faces.B[7].confidence).toBeLessThan(LOW_CONFIDENCE_THRESHOLD)
+    })
+
+    it('leaves a color the user set alone, even if swapping it would help', () => {
+      const readings = realScan({ [B8]: { h: 215, s: 0.3, v: 0.6 } })
+      readings.D.overrides = { 6: 'U' }
+      expect(resolveCube(readings).faces.D[6]).toEqual({ color: 'U', confidence: 1 })
+    })
+  })
 })

@@ -3,6 +3,7 @@ import {
   DEFAULT_CENTROIDS,
   classifyColor,
   classifySticker,
+  fitGrid,
   hueDistance,
   rgbToHsv,
   sampleGrid,
@@ -191,6 +192,58 @@ describe('sampleGrid', () => {
     samples.forEach((sample, i) => {
       expect(sample.rgb).toEqual(colors[i])
     })
+  })
+})
+
+describe('sampleGrid follows a cube held off-center', () => {
+  const PLASTIC: RGB = { r: 200, g: 190, b: 175 }
+  const WALL: RGB = { r: 150, g: 145, b: 135 }
+  // Webcam-dull colors, bottom right blue: the sticker a real scan lost.
+  const FACE: [Face, RGB][] = [
+    ['D', { r: 150, g: 140, b: 60 }], ['L', { r: 170, g: 90, b: 60 }], ['B', { r: 50, g: 70, b: 120 }],
+    ['D', { r: 150, g: 140, b: 60 }], ['D', { r: 150, g: 140, b: 60 }], ['U', { r: 165, g: 155, b: 140 }],
+    ['F', { r: 50, g: 95, b: 45 }], ['R', { r: 150, g: 35, b: 40 }], ['B', { r: 35, g: 60, b: 110 }],
+  ]
+
+  /** A white-bodied cube on a wall, `size` of the boxes, moved by whole pixels. */
+  function photo(size: number, moveX: number, moveY: number): ImageData {
+    const side = 180
+    const cell = (side * size) / 3
+    const x0 = (side - cell * 3) / 2 + moveX
+    const y0 = (side - cell * 3) / 2 + moveY
+    const data = new Uint8ClampedArray(side * side * 4)
+    for (let y = 0; y < side; y++) {
+      for (let x = 0; x < side; x++) {
+        const col = Math.floor((x - x0) / cell)
+        const row = Math.floor((y - y0) / cell)
+        let rgb = WALL
+        if (col >= 0 && col < 3 && row >= 0 && row < 3) {
+          const inX = (x - x0) / cell - col
+          const inY = (y - y0) / cell - row
+          const onSticker = inX > 0.12 && inX < 0.88 && inY > 0.12 && inY < 0.88
+          rgb = onSticker ? FACE[row * 3 + col][1] : PLASTIC
+        }
+        data.set([rgb.r, rgb.g, rgb.b, 255], (y * side + x) * 4)
+      }
+    }
+    return { data, width: side, height: side, colorSpace: 'srgb' } as ImageData
+  }
+
+  it.each([
+    [1, 0, 0],
+    [0.9, -12, -10],
+    [0.9, 12, 10],
+    [0.86, 10, -12],
+    [0.95, -14, 0],
+  ])('reads all nine at size %s moved by %s, %s', (size, moveX, moveY) => {
+    const read = sampleGrid(photo(size, moveX, moveY)).map((s) => classifySticker(s, DEFAULT_CENTROIDS, false))
+    expect(read.map((r) => r.color)).toEqual(FACE.map(([face]) => face))
+  })
+
+  it('stays put when there is nothing to line up with', () => {
+    const blank = photo(1, 0, 0)
+    blank.data.fill(150)
+    expect(fitGrid(blank)).toEqual({ dx: 0, dy: 0, scale: 1 })
   })
 })
 
