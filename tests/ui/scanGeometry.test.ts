@@ -83,16 +83,6 @@ describe('sampling lines up with the corner brackets (regression)', () => {
     const { sx, sy, side } = computeTargetCrop(frame.width, frame.height, TARGET_INSET_FRACTION)
     expect(classify(crop(frame, sx, sy, side))).toEqual(FACE.map((f) => f.face))
   })
-
-  it('the old whole-frame sampling reads only the centre, the edges and corners hit the wall', () => {
-    // Documents the bug: thirds of the whole viewfinder put the outer
-    // samples outside the cube, on whatever is behind it.
-    const frame = frameWithFaceInBrackets(0.9)
-    const { sx, sy, side } = computeCoverCrop(frame.width, frame.height)
-    const read = classify(crop(frame, sx, sy, side))
-    expect(read[4]).toBe(FACE[4].face)
-    for (const outer of [0, 1, 2, 3, 5, 6, 7, 8]) expect(read[outer]).toBe('U')
-  })
 })
 
 describe('overlayColumn', () => {

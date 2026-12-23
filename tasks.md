@@ -434,6 +434,11 @@ export function isSolved(s: FaceletString): boolean;
 - **How (`scan/resolveCube.ts`, still D7):** after the sixth face, assign every sticker at the lowest total distance with exactly nine of each color, starting from the six centers and refining each color to its average. Centers and hand-set colors are never changed. Any sticker the rule moved is marked unsure.
 - **Limit:** a single-face rescan has no samples for the other five faces, so it still judges stickers one at a time.
 
+#### ☑ PR-30 `[O]` Read an off-center cube, fix one-sticker mix-ups
+- **Why:** first full real scan got 52 of 54. The cube sat high and left, so one box read white plastic; nine-of-each then recolored a real white to match.
+- **Off-center (`fitGrid`):** before sampling, find the small shift that makes all nine samples most even together. Shared by the live preview and Capture; the shutter itself is unchanged.
+- **Mix-ups (`findOnlySwap`):** if the cube is impossible and exactly one swap of two stickers makes it possible, apply it and mark both unsure. Never touches centers or hand-set colors; with several candidates it changes nothing.
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)

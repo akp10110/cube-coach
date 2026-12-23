@@ -271,25 +271,111 @@ export function samplePatch(
 // a sticker fills about three quarters of its cell.
 const PATCH_FRACTION = 0.4
 
+/** How far the cube may sit from the middle of the boxes and still be
+ *  followed, as a fraction of a cell. Kept under half the gap between two
+ *  sample areas so a box can never latch onto its neighbor's sticker. */
+const MAX_SHIFT = 0.24
+const SHIFT_STEP = 0.06
+/** A cube held a little further away than the boxes suggest. */
+const GRID_SCALES = [1, 0.94, 0.88]
+/** Beyond this a patch is simply "not on one sticker"; how much so (a bright
+ *  window, a logo) must not outvote the other eight. */
+const UNEVEN_CAP = 1500
+/** Cost of moving the grid, so it stays put unless moving clearly helps. */
+const SHIFT_COST = 1200
+
+/** Average per-channel variance of any rectangle in constant time, via
+ *  summed-area tables. Keeps the grid search cheap enough for live video. */
+function varianceLookup(image: ImageData) {
+  const { width, height, data } = image
+  const stride = width + 1
+  const sums = Array.from({ length: 6 }, () => new Float64Array(stride * (height + 1)))
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const at = (y + 1) * stride + x + 1
+      for (let c = 0; c < 3; c++) {
+        const value = data[(y * width + x) * 4 + c]
+        const add = (table: Float64Array, v: number) => {
+          table[at] = v + table[at - 1] + table[at - stride] - table[at - stride - 1]
+        }
+        add(sums[c], value)
+        add(sums[c + 3], value * value)
+      }
+    }
+  }
+  return (centerX: number, centerY: number, size: number): number => {
+    const clamp = (v: number, max: number) => Math.max(0, Math.min(max, Math.round(v)))
+    const x0 = clamp(centerX - size / 2, width - 1)
+    const y0 = clamp(centerY - size / 2, height - 1)
+    const x1 = Math.max(x0 + 1, clamp(centerX + size / 2, width))
+    const y1 = Math.max(y0 + 1, clamp(centerY + size / 2, height))
+    const area = (x1 - x0) * (y1 - y0)
+    const mean = (t: Float64Array) =>
+      (t[y1 * stride + x1] - t[y0 * stride + x1] - t[y1 * stride + x0] + t[y0 * stride + x0]) / area
+    let total = 0
+    for (let c = 0; c < 3; c++) total += mean(sums[c + 3]) - mean(sums[c]) ** 2
+    return total / 3
+  }
+}
+
+export interface GridFit {
+  /** Offset of the cube from the middle of the boxes, in cells. */
+  dx: number
+  dy: number
+  scale: number
+}
+
+/**
+ * Finds where the cube really sits inside the boxes. Nobody holds it dead
+ * center, and a sample that straddles a sticker's edge reads the plastic
+ * around it. A sample lying fully on one sticker is even, so this picks the
+ * small shift that makes all nine samples most even *together*: one sticker
+ * with a reflection or a logo can't drag the grid away on its own.
+ */
+export function fitGrid(image: ImageData): GridFit {
+  const cell = image.width / 3
+  const varianceAt = varianceLookup(image)
+  let best: GridFit = { dx: 0, dy: 0, scale: 1 }
+  let bestCost = Infinity
+  const steps = Math.round(MAX_SHIFT / SHIFT_STEP)
+  for (const scale of GRID_SCALES) {
+    for (let iy = -steps; iy <= steps; iy++) {
+      for (let ix = -steps; ix <= steps; ix++) {
+        const dx = ix * SHIFT_STEP
+        const dy = iy * SHIFT_STEP
+        let cost = SHIFT_COST * (dx * dx + dy * dy + (1 - scale) ** 2)
+        for (let i = 0; i < 9; i++) {
+          const x = (1.5 + dx + ((i % 3) - 1) * scale) * cell
+          const y = (1.5 + dy + (Math.floor(i / 3) - 1) * scale) * cell
+          cost += Math.min(UNEVEN_CAP, varianceAt(x, y, cell * PATCH_FRACTION))
+        }
+        if (cost < bestCost) {
+          bestCost = cost
+          best = { dx, dy, scale }
+        }
+      }
+    }
+  }
+  return best
+}
+
 /**
  * Samples all 9 stickers of an already-cropped square guide image (PR-14
  * crops the video frame to the guide bounds before calling this) — one
- * median patch per cell, row-major (top-left to bottom-right) to match
- * `FaceScan.colors`' order.
+ * median patch per sticker, row-major (top-left to bottom-right) to match
+ * `FaceScan.colors`' order. Follows a cube held slightly off-center
+ * (`fitGrid`).
  */
 export function sampleGrid(image: ImageData): StickerSample[] {
-  const cellWidth = image.width / 3
-  const cellHeight = image.height / 3
-  const patchWidth = cellWidth * PATCH_FRACTION
-  const patchHeight = cellHeight * PATCH_FRACTION
-
-  const samples: StickerSample[] = []
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 3; col++) {
-      const centerX = (col + 0.5) * cellWidth
-      const centerY = (row + 0.5) * cellHeight
-      samples.push(samplePatch(image, centerX, centerY, patchWidth, patchHeight))
-    }
-  }
-  return samples
+  const cell = image.width / 3
+  const { dx, dy, scale } = fitGrid(image)
+  return Array.from({ length: 9 }, (_, i) =>
+    samplePatch(
+      image,
+      (1.5 + dx + ((i % 3) - 1) * scale) * cell,
+      (1.5 + dy + (Math.floor(i / 3) - 1) * scale) * cell,
+      cell * PATCH_FRACTION,
+      cell * PATCH_FRACTION,
+    ),
+  )
 }
