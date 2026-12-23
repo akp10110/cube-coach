@@ -429,6 +429,11 @@ export function isSolved(s: FaceletString): boolean;
 - **Dropped taps:** the camera stream was re-attached on every render, so Capture sometimes found no frame. It now attaches once.
 - **Leftover:** `CubeRenderer`'s sticker painting/tapping methods are no longer used by the scan screen.
 
+#### ☑ PR-29 `[O]` Judge all 54 stickers together
+- **Why:** red and orange can be only a few degrees of hue apart on a webcam, too close for any fixed boundary.
+- **How (`scan/resolveCube.ts`, still D7):** after the sixth face, assign every sticker at the lowest total distance with exactly nine of each color, starting from the six centers and refining each color to its average. Centers and hand-set colors are never changed. Any sticker the rule moved is marked unsure.
+- **Limit:** a single-face rescan has no samples for the other five faces, so it still judges stickers one at a time.
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)

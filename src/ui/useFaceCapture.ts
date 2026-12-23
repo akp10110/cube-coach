@@ -3,7 +3,7 @@ import type { Face } from '../core/types'
 import { FACE_ORDER } from '../core/facelets'
 import type { ClassificationDebugInfo, ClassifiedSticker, ColorMatch, HSV, StickerSample } from '../scan/colorDetect'
 import { DEFAULT_CENTROIDS, classifyColorDebug, classifySticker, sampleGrid } from '../scan/colorDetect'
-import { calibrateFromCenters, isFullyCalibrated } from '../scan/calibrate'
+import { resolveCube } from '../scan/resolveCube'
 import { evaluateCapture } from '../scan/captureEligibility'
 import { isLikelyRequestedSide } from '../scan/duplicateGuard'
 import { CAPTURE_ORDER } from './scanInstructions'
@@ -28,6 +28,12 @@ interface StoredReading {
   overrides: Partial<Record<number, Face>>
   /** The whole viewfinder at the moment of capture, as a data URL. */
   photo: string
+}
+
+function hasAllFaces(
+  stored: Partial<Record<Face, StoredReading>>,
+): stored is Record<Face, StoredReading> {
+  return FACE_ORDER.every((face) => stored[face] !== undefined)
 }
 
 export type CaptureMode = 'live' | 'captured'
@@ -188,19 +194,17 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
   const isComplete = captureOrder.every((face) => storedFaces[face] !== undefined)
   const mode: CaptureMode = currentFace && storedFaces[currentFace] ? 'captured' : 'live'
 
-  /** Derived, not stored: recomputed from `storedFaces`' six center samples
-   *  whenever they change, so there's a single source of truth instead of
-   *  state that has to be kept in sync via an effect. */
-  const { centroids, calibrated } = useMemo(() => {
-    const centers: Partial<Record<Face, HSV>> = {}
-    for (const face of FACE_ORDER) {
-      const stored = storedFaces[face]
-      if (stored) centers[face] = stored.samples[4].hsv
-    }
-    if (isFullyCalibrated(centers)) {
-      return { centroids: calibrateFromCenters(centers), calibrated: true }
+  /** Derived, not stored: recomputed from `storedFaces` whenever it
+   *  changes, so there's a single source of truth instead of
+   *  state that has to be kept in sync via an effect. Once all six faces are
+   *  in, every sticker is judged together (`resolveCube`). */
+  const { centroids, calibrated, resolved } = useMemo(() => {
+    if (hasAllFaces(storedFaces)) {
+      const cube = resolveCube(storedFaces)
+      return { centroids: cube.centroids, calibrated: true, resolved: cube.faces }
     }
     return {
+      resolved: null,
       centroids: options.seedCentroids ?? DEFAULT_CENTROIDS,
       calibrated: options.seedCalibrated ?? false,
     }
@@ -226,11 +230,11 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
     for (const face of FACE_ORDER) {
       const stored = storedFaces[face]
       if (!stored) continue
-      const classified = classifyReading(stored)
+      const classified = resolved ? resolved[face] : classifyReading(stored)
       result[face] = { colors: classified.map((c) => c.color), confidence: classified.map((c) => c.confidence) }
     }
     return result
-  }, [storedFaces, classifyReading])
+  }, [storedFaces, classifyReading, resolved])
 
   const photos = useMemo(() => {
     const result: Partial<Record<Face, string>> = {}

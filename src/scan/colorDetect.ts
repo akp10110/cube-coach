@@ -110,6 +110,14 @@ function rankCentroids(
   }).sort((a, b) => a[1] - b[1])
 }
 
+/** Distance from `hsv` to every color — see `rankCentroids`. */
+export function colorCosts(
+  hsv: HSV,
+  centroids: Readonly<Record<Face, HSV>>,
+): Record<Face, number> {
+  return Object.fromEntries(rankCentroids(hsv, centroids)) as Record<Face, number>
+}
+
 function clamp01(x: number): number {
   return Math.max(0, Math.min(1, x))
 }
