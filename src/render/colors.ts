@@ -39,6 +39,6 @@ export const CUE_DIM_OPACITY = 0.22
 
 /** Amber outline color for a low-confidence scan sticker (section 9 rule 1's
  *  sole exception to "never use a sticker color for UI meaning") — matches
- *  the 2D editor's `.sticker-flagged`/`.scan-fix-cell.is-blocking` amber
+ *  the 2D editor's `.sticker-unsure`/`.sticker-box.is-unsure` amber
  *  exactly, so the 3D scan preview (PR: live 3D cube scan) agrees with it. */
 export const LOW_CONFIDENCE_COLOR = '#ef9f27'

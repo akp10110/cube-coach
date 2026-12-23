@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { EDGE_FACELETS } from '../../src/core/cubies'
 import { FACE_ORDER, FACE_POSITIONS } from '../../src/core/facelets'
-import { CAPTURE_ORDER, TOP_REFERENCE, holdInstruction } from '../../src/ui/scanInstructions'
+import { CAPTURE_ORDER, TOP_REFERENCE, faceProgress, holdInstruction } from '../../src/ui/scanInstructions'
 
 describe('CAPTURE_ORDER', () => {
   it('is the fixed U, R, F, D, L, B sequence', () => {
     expect(CAPTURE_ORDER).toEqual(['U', 'R', 'F', 'D', 'L', 'B'])
+  })
+})
+
+describe('faceProgress', () => {
+  it('stays on the captured face until the user moves on', () => {
+    // Capturing the fourth face used to jump straight to "Face 5 of 6".
+    expect(faceProgress('D', false)).toBe('Face 4 of 6')
+    expect(faceProgress('D', true)).toBe('Face 4 of 6 · captured')
+    expect(faceProgress('L', false)).toBe('Face 5 of 6')
   })
 })
 
