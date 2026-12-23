@@ -676,6 +676,42 @@ body {
   transform: scaleX(-1);
 }
 
+/* Which color goes on top, right above the boxes. */
+.top-color-bar {
+  position: absolute;
+  top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.top-color-bar b {
+  text-transform: uppercase;
+}
+
+.color-name {
+  white-space: nowrap;
+}
+
+.color-name i {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 5px;
+  border-radius: 4px;
+  vertical-align: -2px;
+}
+
+.top-changed {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--cc-accent-text);
+}
+
 /* Nine boxes over the camera: where each sticker goes, and the color read
  * from it. The gap-free grid matches the sampled area exactly. */
 .sticker-boxes {
@@ -760,7 +796,7 @@ body {
 
 .scan-instruction {
   margin: 0 0 14px;
-  font-size: 13px;
+  font-size: 15px;
   color: #c6cad2;
   line-height: 1.5;
   text-align: center;

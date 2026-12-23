@@ -445,6 +445,10 @@ export function isSolved(s: FaceletString): boolean;
 - **Confirm step (`ConfirmSticker`):** one unsure sticker at a time beside its photo: Yes / Change, or "All look right". While the cube is impossible it goes on to other suspect stickers (`stickersToCheck`). Answers survive rescanning a face. Photos stay in memory only (D8).
 - **Out of scope:** auto-capture (declined).
 
+#### ☑ PR-32 `[S]` Make the top color obvious while scanning
+- **Why:** a real scan read all 54 colors right, but red, orange and blue were held a quarter turn round. The top color was only in a sentence.
+- Colored "WHITE side up" bar above the nine boxes, a shorter instruction with swatches, and a reminder on sides where the top color changes (red, yellow, orange).
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)

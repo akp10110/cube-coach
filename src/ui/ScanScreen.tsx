@@ -3,12 +3,13 @@ import type { Face } from '../core/types'
 import { FACE_ORDER } from '../core/facelets'
 import type { HSV } from '../scan/colorDetect'
 import { FACE_COLOR_NAMES, STICKER_COLORS } from '../render/colors'
-import { faceProgress, holdInstruction } from './scanInstructions'
+import { CAPTURE_ORDER, faceProgress, topColorChanged } from './scanInstructions'
 import { useCamera } from './useCamera'
 import { useFaceCapture } from './useFaceCapture'
-import type { CapturedFace, CaptureMode } from './useFaceCapture'
+import type { CapturedFace } from './useFaceCapture'
 import { GUIDE_SIZE } from './scanGeometry'
 import { StickerBoxes } from './StickerBoxes'
+import { HoldInstruction, TopColorBar } from './TopColorGuide'
 
 export interface ScanCompleteResult {
   faces: Partial<Record<Face, CapturedFace>>
@@ -34,11 +35,6 @@ export interface ScanScreenProps {
    *  instead of restarting from `DEFAULT_CENTROIDS`. */
   seedCentroids?: Readonly<Record<Face, HSV>>
   seedCalibrated?: boolean
-}
-
-function instructionFor(mode: CaptureMode, face: Face, duplicateMessage: string | null): string {
-  if (mode === 'live') return duplicateMessage ?? holdInstruction(face)
-  return 'Check the colors. Tap a box to fix it, then tap Next.'
 }
 
 /**
@@ -156,7 +152,14 @@ export function ScanScreen({
           currentFace && (
             <>
               <p className={'scan-instruction' + (duplicateMessage ? ' is-notice' : '')}>
-                {instructionFor(mode, currentFace, duplicateMessage)}
+                {mode === 'captured'
+                  ? 'Check the colors. Tap a box to fix it, then tap Next.'
+                  : (duplicateMessage ?? (
+                      <HoldInstruction
+                        face={currentFace}
+                        topChanged={topColorChanged(currentFace, captureOrder ?? CAPTURE_ORDER)}
+                      />
+                    ))}
               </p>
               <div className="scan-viewport" style={{ width: GUIDE_SIZE, height: GUIDE_SIZE }}>
                 <video
@@ -169,6 +172,7 @@ export function ScanScreen({
                 {photo && (
                   <img src={photo} alt="" className={'scan-video' + (mirrored ? ' is-mirrored' : '')} />
                 )}
+                <TopColorBar face={currentFace} />
                 <StickerBoxes
                   stickers={boxStickers}
                   mirrored={mirrored}

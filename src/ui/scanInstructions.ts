@@ -1,12 +1,11 @@
 import type { Face } from '../core/types'
-import { FACE_COLOR_NAMES } from '../render/colors'
 
 /** Fixed capture order (PR-14 scope): U, R, F, D, L, B. */
 export const CAPTURE_ORDER: readonly Face[] = ['U', 'R', 'F', 'D', 'L', 'B']
 
 /**
- * Orientation convention (documented here AND surfaced verbatim in the scan
- * screen's instruction line): WHITE on top for the four side faces, BLUE on
+ * Orientation convention (documented here AND surfaced in the scan
+ * screen's instruction and top color bar): WHITE on top for the four side faces, BLUE on
  * top for white, GREEN on top for yellow. This is not a free choice: scans go
  * into the facelet string unrotated, so each face must be held exactly as
  * the canonical URFDLB layout (D3) draws it. The original "green on top"
@@ -28,9 +27,9 @@ export function faceProgress(face: Face, captured: boolean): string {
   return captured ? `${label} · captured` : label
 }
 
-/** "Hold the white center facing the camera, blue center on top." */
-export function holdInstruction(face: Face): string {
-  const facingName = FACE_COLOR_NAMES[face]
-  const topName = FACE_COLOR_NAMES[TOP_REFERENCE[face]]
-  return `Hold the ${facingName} center facing the camera, ${topName} center on top.`
+/** Whether this side is held with a different color on top than the side
+ *  scanned just before it, which is easy to miss when rolling the cube. */
+export function topColorChanged(face: Face, order: readonly Face[]): boolean {
+  const previous = order[order.indexOf(face) - 1]
+  return previous !== undefined && TOP_REFERENCE[previous] !== TOP_REFERENCE[face]
 }
