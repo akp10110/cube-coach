@@ -6,23 +6,22 @@ export const CAPTURE_ORDER: readonly Face[] = ['U', 'R', 'F', 'D', 'L', 'B']
 
 /**
  * Orientation convention (documented here AND surfaced verbatim in the scan
- * screen's instruction line, per PR-14 scope): keep the GREEN center on top
- * for every face, except when green or blue itself is the face facing the
- * camera — then keep WHITE on top instead. Every pairing here is a pair of
- * *adjacent* faces (never a face and its own opposite, which can't both be
- * visible at once), so each instruction is physically satisfiable and
- * unambiguous.
+ * screen's instruction line): WHITE on top for the four side faces, BLUE on
+ * top for white, GREEN on top for yellow. This is not a free choice: scans go
+ * into the facelet string unrotated, so each face must be held exactly as
+ * the canonical URFDLB layout (D3) draws it. The original "green on top"
+ * convention stored U, R and L rotated, which made real scans unsolvable.
  */
-const TOP_REFERENCE: Readonly<Record<Face, Face>> = {
-  U: 'F',
-  R: 'F',
+export const TOP_REFERENCE: Readonly<Record<Face, Face>> = {
+  U: 'B',
+  R: 'U',
   F: 'U',
   D: 'F',
-  L: 'F',
+  L: 'U',
   B: 'U',
 }
 
-/** "Hold the WHITE center facing the camera, GREEN center on top." */
+/** "Hold the white center facing the camera, blue center on top." */
 export function holdInstruction(face: Face): string {
   const facingName = FACE_COLOR_NAMES[face]
   const topName = FACE_COLOR_NAMES[TOP_REFERENCE[face]]
