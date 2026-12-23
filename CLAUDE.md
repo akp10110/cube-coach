@@ -12,7 +12,7 @@ write up the problem for the delivery manager instead of working around it.
 
 | #   | Decision                                                                                                                                                | Rationale                                                                                                     |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| D1  | **Vite + React 18 + TypeScript (strict)**                                                                                                               | TS contracts keep multi-session work consistent; Vite for fast dev + static build.                            |
+| D1  | **Vite + React 19 + TypeScript (strict)**                                                                                                               | TS contracts keep multi-session work consistent; Vite for fast dev + static build.                            |
 | D2  | **All cube logic lives in `src/core/` as pure TS — zero DOM, zero React, zero Three.js imports**                                                        | Makes solvers/validation unit-testable and reusable. CI enforces via lint rule.                               |
 | D3  | **Canonical state = 54-char facelet string, URFDLB face order** (cubejs convention: solved = `UUUUUUUUURRRRRRRRRFFFFFFFFFDDDDDDDDDLLLLLLLLLBBBBBBBBB`)  | One representation everywhere. Renderer and scanners convert at the edges.                                    |
 | D4  | **Quick Solve = `cubejs` npm package, wrapped in an adapter and run in a Web Worker**                                                                   | Battle-tested Kociemba impl; table init takes seconds, must not block UI.                                     |
@@ -23,6 +23,9 @@ write up the problem for the delivery manager instead of working around it.
 | D9  | **Testing: Vitest for `src/core/` (mandatory, CI-gated). Playwright smoke test added in Phase 8 only.**                                                 | Logic bugs are the real risk; e2e early would slow every PR.                                                  |
 | D10 | **Deploy: GitHub Pages via Actions on every merge to `main`**                                                                                           | Free HTTPS (needed for camera), demo always current for checkpoints.                                          |
 | D11 | **Move notation: standard Singmaster, outer turns only: `U D L R F B`, each with `'` and `2` variants (18 moves). No slice/wide/rotation moves in v1.** | Keeps the move engine, LBL solver, and animation cues simple.                                                 |
+
+> D1 amended 2026-12-23: the project has used React 19 since PR-00; D1 now
+> matches what is installed.
 
 **`src/core` must never import from `react`, `three`, or the DOM.**
 
