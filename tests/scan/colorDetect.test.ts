@@ -90,13 +90,8 @@ describe('classifyColor — fixture RGB triples per sticker color', () => {
   }
 
   it('the warm-light white fixture is separated from yellow by saturation, not hue', () => {
-    // Its hue (~39deg) actually sits closer to yellow's default hue (~50deg)
-    // than to white's (~60deg) — only the wide saturation gap (white's ~0.02
-    // vs yellow's ~1.0) keeps this classified as white.
     const warmWhite = rgbToHsv({ r: 250, g: 225, b: 180 })
-    expect(hueDistance(warmWhite.h, DEFAULT_CENTROIDS.D.h)).toBeLessThan(
-      hueDistance(warmWhite.h, DEFAULT_CENTROIDS.U.h),
-    )
+    expect(hueDistance(warmWhite.h, DEFAULT_CENTROIDS.D.h)).toBeLessThan(15)
     expect(classifyColor(warmWhite, DEFAULT_CENTROIDS, false).color).toBe('U')
   })
 })
@@ -113,12 +108,12 @@ describe('classifyColor — confidence', () => {
     expect(calibrated.confidence).toBe(1)
   })
 
-  it('is low when the best and second-best centroids are nearly tied', () => {
-    // Exactly halfway (in every channel) between the U and D centroids.
+  it('is low right at the white/colored boundary', () => {
+    // Halfway between white and green, the dullest colored centroid.
     const midpoint = {
-      h: (DEFAULT_CENTROIDS.U.h + DEFAULT_CENTROIDS.D.h) / 2,
-      s: (DEFAULT_CENTROIDS.U.s + DEFAULT_CENTROIDS.D.s) / 2,
-      v: (DEFAULT_CENTROIDS.U.v + DEFAULT_CENTROIDS.D.v) / 2,
+      h: DEFAULT_CENTROIDS.F.h,
+      s: (DEFAULT_CENTROIDS.U.s + DEFAULT_CENTROIDS.F.s) / 2,
+      v: DEFAULT_CENTROIDS.F.v,
     }
     const match = classifyColor(midpoint, DEFAULT_CENTROIDS, true)
     expect(match.confidence).toBeLessThan(0.1)

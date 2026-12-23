@@ -1,6 +1,5 @@
 import type { Face } from '../core/types'
 import { FACE_ORDER } from '../core/facelets'
-import { STICKER_COLORS } from '../render/colors'
 
 /**
  * PR-13: color sampling + classification. Pure — takes `ImageData` in,
@@ -37,11 +36,6 @@ export interface ColorMatch {
 
 export type ClassifiedSticker = StickerSample & ColorMatch
 
-function hexToRgb(hex: string): RGB {
-  const n = parseInt(hex.slice(1), 16)
-  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 }
-}
-
 export function rgbToHsv({ r, g, b }: RGB): HSV {
   const rn = r / 255
   const gn = g / 255
@@ -70,67 +64,69 @@ export function hueDistance(a: number, b: number): number {
   return diff > 180 ? 360 - diff : diff
 }
 
-/** Fixed default centroids, derived from the same sticker-color hex map the
- *  3D renderer and 2D editor use (`render/colors.ts`, D7/section 9) — used
- *  before any per-cube calibration exists. */
-export const DEFAULT_CENTROIDS: Readonly<Record<Face, HSV>> = Object.fromEntries(
-  FACE_ORDER.map((face) => [face, rgbToHsv(hexToRgb(STICKER_COLORS[face]))]),
-) as Record<Face, HSV>
-
-// Weighted so saturation dominates hue — the white/yellow pair sits only
-// ~10 degrees apart in hue even at the reference colors, and warm lighting
-// can shift a white sticker's hue further toward yellow's. Saturation stays
-// wide apart (near 0 for white, 1.0 for yellow) regardless of hue drift, so
-// weighting it more heavily than hue is what "separate on saturation before
-// hue" (tasks.md PR-13) actually means in this distance function.
-const HUE_WEIGHT = 1.0
-const SATURATION_WEIGHT = 2.0
-const VALUE_WEIGHT = 0.4
-
-export function colorDistance(a: HSV, b: HSV): number {
-  const dh = hueDistance(a.h, b.h) / 180
-  const ds = Math.abs(a.s - b.s)
-  const dv = Math.abs(a.v - b.v)
-  return HUE_WEIGHT * dh + SATURATION_WEIGHT * ds + VALUE_WEIGHT * dv
+/** Fixed default centroids, used before per-cube calibration exists. These
+ *  are how stickers look *through a camera*, which is duller and darker than
+ *  the pure render colors in `render/colors.ts`: a real green sticker reads
+ *  about half as saturated. See realPhotoColors.test.ts for the photos. */
+export const DEFAULT_CENTROIDS: Readonly<Record<Face, HSV>> = {
+  U: { h: 35, s: 0.16, v: 0.65 },
+  R: { h: 355, s: 0.75, v: 0.6 },
+  F: { h: 115, s: 0.5, v: 0.4 },
+  D: { h: 48, s: 0.8, v: 0.7 },
+  L: { h: 18, s: 0.72, v: 0.7 },
+  B: { h: 217, s: 0.8, v: 0.4 },
 }
 
-/** Every centroid ranked by distance to `hsv`, nearest first. The decision
- *  boundary between any two colors is implicit in this ranking — nearest-
- *  centroid classification, not a fixed per-color threshold, which is what
- *  lets calibration (re-anchoring each centroid to this cube's own,
- *  currently-lit stickers) correctly separate close pairs like red/orange
- *  even when lighting has shifted both of their absolute hues. */
+/** How alike two readings are, across hue, saturation and value. For
+ *  spotting the same sticker seen twice (duplicateGuard) — classification
+ *  uses `rankCentroids` instead. */
+export function colorDistance(a: HSV, b: HSV): number {
+  return hueDistance(a.h, b.h) / 180 + 2 * Math.abs(a.s - b.s) + 0.4 * Math.abs(a.v - b.v)
+}
+
+/** Saturation below which a sticker counts as white: halfway between the
+ *  white centroid and the dullest colored one, kept within sane limits so
+ *  one bad center can't turn every sticker white (or none). */
+function whiteCutoff(centroids: Readonly<Record<Face, HSV>>): number {
+  const dullest = Math.min(...FACE_ORDER.filter((f) => f !== 'U').map((f) => centroids[f].s))
+  return Math.max(0.25, Math.min(0.45, (centroids.U.s + dullest) / 2))
+}
+
+/**
+ * Every centroid ranked by distance to `hsv`, nearest first. Two separate
+ * questions, in order: is it white (saturation only — white has no
+ * meaningful hue), and if not, which hue is nearest. Mixing them into one
+ * weighted sum put dull greens as close to white as to green. Brightness is
+ * ignored: it says more about the room than the sticker.
+ */
 function rankCentroids(
   hsv: HSV,
   centroids: Readonly<Record<Face, HSV>>,
 ): (readonly [Face, number])[] {
-  return FACE_ORDER.map((color) => [color, colorDistance(hsv, centroids[color])] as const).sort(
-    (a, b) => a[1] - b[1],
-  )
+  const isWhite = hsv.s < whiteCutoff(centroids)
+  return FACE_ORDER.map((color) => {
+    if (color === 'U') return [color, isWhite ? 0 : 2] as const
+    return [color, hueDistance(hsv.h, centroids[color].h) / 180 + (isWhite ? 1 : 0)] as const
+  }).sort((a, b) => a[1] - b[1])
 }
 
 function clamp01(x: number): number {
   return Math.max(0, Math.min(1, x))
 }
 
-// A margin of 0.25 or more between the best and second-best centroid reads
-// as fully confident; below that, confidence scales down linearly.
-const MARGIN_NORMALIZER = 0.25
+/** Saturation this far from the white cutoff counts as clear-cut. */
+const CLEAR_SATURATION_GAP = 0.12
 // Even a perfect-looking match against the *fixed* defaults is provisional
 // until calibration confirms it against this cube's own stickers — capped
 // well under 1 so low-confidence review (PR-15) still catches these.
 const UNCALIBRATED_CONFIDENCE_CAP = 0.7
 
 /**
- * Nearest-centroid classification: weighted circular-hue + saturation +
- * value distance. Confidence comes from the *margin* between the best and
- * second-best centroid, not the raw distance to the winner — an ambiguous
- * sample where two centroids are nearly tied should read as low-confidence
- * regardless of how close either one is in absolute terms. This is what
- * makes the red/orange pair (a narrow hue gap, the hardest pair on a phone
- * camera) safe: a sample near their boundary doesn't get silently guessed
- * one way, it drops below `LOW_CONFIDENCE_THRESHOLD` and the freeze-frame
- * flags it for a tap-to-fix instead.
+ * Nearest-centroid classification (see `rankCentroids`). Confidence says how
+ * clear-cut the answer was, not how close the winner is: near the white
+ * cutoff, or with two hues almost tied (red/orange, the hardest pair on a
+ * camera), it drops below `LOW_CONFIDENCE_THRESHOLD` so the sticker is
+ * marked for a tap-to-fix instead of silently guessed.
  *
  * `calibrated` must be `false` while classifying against `DEFAULT_CENTROIDS`
  * (before all six centers are captured) and `true` once classifying against
@@ -145,7 +141,13 @@ export function classifyColor(
   const [color, best] = ranked[0]
   const [, secondBest] = ranked[1]
 
-  let confidence = clamp01((secondBest - best) / MARGIN_NORMALIZER)
+  let confidence = clamp01(Math.abs(hsv.s - whiteCutoff(centroids)) / CLEAR_SATURATION_GAP)
+  if (color !== 'U') {
+    // Relative, not absolute: red and orange sit so close together that a
+    // fixed margin would mark every one of them as unsure.
+    const strictness = calibrated ? 2 : 1.2 // default hues are only a rough guide
+    confidence = Math.min(confidence, clamp01((strictness * (secondBest - best)) / (secondBest + best)))
+  }
   if (!calibrated) confidence = Math.min(confidence, UNCALIBRATED_CONFIDENCE_CAP)
 
   return { color, confidence }
@@ -157,9 +159,7 @@ export interface ClassificationDebugInfo {
   bestDistance: number
   runnerUpFace: Face
   runnerUpDistance: number
-  /** Raw distance gap to the runner-up, before the `MARGIN_NORMALIZER`
-   *  scaling and clamp that turn it into `classifyColor`'s 0..1
-   *  `confidence`. For the `/dev` overlay only — the classifier itself
+  /** Raw distance gap to the runner-up. For the `/dev` overlay only — the classifier itself
    *  never reads this. */
   margin: number
 }
@@ -258,12 +258,10 @@ export function samplePatch(
   return { rgb, hsv: rgbToHsv(rgb), variance: patchVariance }
 }
 
-// Widened from 0.15: more pixels per patch means the median (already
-// glare-resistant, see samplePatch) has more to work with, and it's a
-// bigger win for confidence stability on a narrow-margin pair like
-// red/orange than it is a risk of spilling onto the sticker's border — a
-// well-framed sticker fills most of its 3x3 cell.
-const PATCH_FRACTION = 0.22
+// A reflection can turn one part of an orange sticker red, so read a good
+// part of the sticker and let the median settle it. Still leaves a margin:
+// a sticker fills about three quarters of its cell.
+const PATCH_FRACTION = 0.4
 
 /**
  * Samples all 9 stickers of an already-cropped square guide image (PR-14

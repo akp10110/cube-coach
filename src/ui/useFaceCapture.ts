@@ -19,13 +19,15 @@ export interface CapturedFace {
   confidence: number[]
 }
 
-/** A face whose 9 stickers have been captured and locked onto the 3D model.
+/** A face whose 9 stickers have been captured.
  *  `overrides` records manual tap-to-fix corrections by sticker index —
  *  always trusted over the classifier, and re-applied on top of every
  *  reclassification so a fix survives recalibration. */
 interface StoredReading {
   samples: StickerSample[]
   overrides: Partial<Record<number, Face>>
+  /** The whole viewfinder at the moment of capture, as a data URL. */
+  photo: string
 }
 
 export type CaptureMode = 'live' | 'captured'
@@ -54,12 +56,14 @@ export interface FaceCaptureApi {
   currentFace: Face | null
   /** 'live': `currentFace` has no locked capture yet — the camera feed is
    *  what's being shown/classified. 'captured': `currentFace` is already
-   *  locked onto the 3D model; the camera keeps streaming but no longer
+   *  captured; the camera keeps streaming but no longer
    *  drives that face's colors. */
   mode: CaptureMode
   isComplete: boolean
   /** Finalized (captured) faces so far, in the shape of core's `FaceScan`. */
   faces: Partial<Record<Face, CapturedFace>>
+  /** Each captured face's photo (un-mirrored), to check its colors against. */
+  photos: Partial<Record<Face, string>>
   /** Live per-sticker classification of the current camera frame — always
    *  running while active, regardless of `mode`. */
   liveStickers: ColorMatch[] | null
@@ -77,9 +81,7 @@ export interface FaceCaptureApi {
   /** Clears `currentFace`'s capture so it can be reshot live. */
   retake: () => void
   /** Manual tap-to-fix: sets sticker `index` of `face`'s capture to `color`.
-   *  Works on any already-captured face, not just `currentFace` — the 3D
-   *  model is tappable everywhere it shows locked colors. No-op if `face`
-   *  isn't captured. */
+   *  No-op if `face` isn't captured. */
   setCellColor: (face: Face, index: number, color: Face) => void
   goPrevious: () => void
   goNext: () => void
@@ -134,6 +136,20 @@ function drawVideoFrame(video: HTMLVideoElement, canvas: HTMLCanvasElement): Ima
   return ctx.getImageData(0, 0, SAMPLE_SIZE, SAMPLE_SIZE)
 }
 
+/** Longest side of the kept photo: sharp on a high-density screen, small in memory. */
+const PHOTO_SIZE = 520
+
+/** Keeps the whole viewfinder of the current frame. Must run in the same
+ *  task as `drawVideoFrame` so the photo is the frame that was classified. */
+function takePhoto(video: HTMLVideoElement): string {
+  const { sx, sy, side } = computeCoverCrop(video.videoWidth, video.videoHeight)
+  const canvas = document.createElement('canvas')
+  canvas.width = PHOTO_SIZE
+  canvas.height = PHOTO_SIZE
+  canvas.getContext('2d')?.drawImage(video, sx, sy, side, side, 0, 0, PHOTO_SIZE, PHOTO_SIZE)
+  return canvas.toDataURL('image/jpeg', 0.85)
+}
+
 /** The one classification path — used for the live tick and the shutter
  *  capture, so the two can never quietly disagree (see PR history: a prior
  *  freeze-frame bug came from routing through two different pipelines). */
@@ -146,16 +162,15 @@ export function classifyFrame(
 }
 
 /**
- * Drives the live-3D-cube scan flow — the full 6-face sequence, or (per
- * `options.captureOrder`) a single-face rescan. The camera feed is always
- * live; there is no freeze-frame step. Every ~200ms the current frame is
- * classified for the live preview (painted onto the current face of the 3D
- * model by the caller) and to watch for a duplicate center. Tapping the
+ * Drives the tap-to-capture scan flow — the full 6-face sequence, or (per
+ * `options.captureOrder`) a single-face rescan. Every ~200ms the current
+ * frame is classified for the live preview (the boxes over the video) and to
+ * watch for a duplicate center. Tapping the
  * shutter locks that reading onto `currentFace` — refused, with a friendly
  * message, if its center already belongs to another captured face; a
  * low-confidence sticker no longer blocks the capture, it's just marked (by
  * the caller, via each `CapturedFace`'s `confidence`) so it can be tapped
- * and fixed on the model afterward. Previous/Next revisit any face in
+ * and fixed afterward. Previous/Next revisit any face in
  * `captureOrder` without losing prior captures; manual per-sticker fixes
  * (`setCellColor`) work on any captured face at any time.
  */
@@ -216,6 +231,12 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
     }
     return result
   }, [storedFaces, classifyReading])
+
+  const photos = useMemo(() => {
+    const result: Partial<Record<Face, string>> = {}
+    for (const face of FACE_ORDER) if (storedFaces[face]) result[face] = storedFaces[face].photo
+    return result
+  }, [storedFaces])
 
   /** Center colors already spoken for — this instance's own captures plus
    *  any carried in from a wider scan session (PR-15 rescan). */
@@ -286,8 +307,9 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
     const samples = sampleGrid(image)
     const classified = classifyFrame(samples, centroids, calibrated)
     if (findDuplicate(classified, currentFace)) return
+    const photo = takePhoto(video)
 
-    setStoredFaces((prev) => ({ ...prev, [currentFace]: { samples, overrides: {} } }))
+    setStoredFaces((prev) => ({ ...prev, [currentFace]: { samples, overrides: {}, photo } }))
   }, [mode, currentFace, centroids, calibrated, findDuplicate])
 
   const retake = useCallback(() => {
@@ -325,6 +347,7 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
     mode,
     isComplete,
     faces,
+    photos,
     liveStickers,
     liveDebug,
     duplicateMessage,

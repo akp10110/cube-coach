@@ -590,48 +590,48 @@ body {
   transform: scaleX(-1);
 }
 
-.scan-guide-canvas {
+/* Nine boxes over the camera: where each sticker goes, and the color read
+ * from it. The gap-free grid matches the sampled area exactly. */
+.sticker-boxes {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
 }
 
-/* Live 3D cube (reuses CubeRenderer/PR-06) standing in for the old
- * freeze-frame confirm step — the current face fills in live with detected
- * colors, captured faces show their locked colors and stay tappable. */
-.scan-cube-stage {
+.sticker-box {
   display: flex;
+  align-items: center;
   justify-content: center;
-  width: 100%;
-  max-width: 280px;
-  margin: 14px 0;
+  margin: 4px;
+  padding: 0;
+  background: none;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 8px;
 }
 
-.scan-cube-canvas {
-  width: 100%;
-  max-width: 260px;
-  aspect-ratio: 1;
-  touch-action: none;
-}
-
-.scan-dots-toggle {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  margin: 0;
-  padding: 4px 8px;
-  font-size: 10px;
-  color: var(--cc-text);
-  background: rgba(11, 13, 16, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 12px;
+.sticker-box:not(:disabled) {
   cursor: pointer;
 }
 
-.scan-dots-toggle.is-on {
-  color: var(--cc-accent-text);
-  border-color: var(--cc-accent);
+.sticker-box span {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.sticker-box.is-unsure {
+  border: 2px dashed #ef9f27;
+}
+
+.sticker-box.is-selected {
+  border: 3px solid var(--cc-accent);
+}
+
+.scan-palette {
+  margin: 16px 0 0;
 }
 
 .scan-starting {

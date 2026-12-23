@@ -422,6 +422,13 @@ export function isSolved(s: FaceletString): boolean;
 - **Verified:** headless-Chromium smoke run (fake camera device) through capture → orbit-to-face → low-confidence flag → duplicate-guard block → tap-to-fix palette, zero console errors. No real device/cube pass yet — folded into the CHECKPOINT 2 re-run below.
 - **Depends:** PR-26, PR-10, PR-06.
 
+#### ☑ PR-28 `[O]` Scan color rule + nine boxes (SUPERSEDES PR-27's live 3D cube)
+- **Why:** on a real cube, dull greens read as white and oranges as red, and the tilted, un-mirrored 3D cube could not be compared with the webcam video.
+- **Color rule (still D7: HSV, nearest centroid, center-calibrated):** decide white vs colored on saturation, then compare hue only, against camera-realistic default centroids. Close red/orange calls are marked unsure. Real photo colors are locked in as fixtures.
+- **Nine boxes** over the video replace the brackets, live dots and 3D cube. Capture holds that face's photo behind the boxes for checking and tap-to-fix.
+- **Dropped taps:** the camera stream was re-attached on every render, so Capture sometimes found no frame. It now attaches once.
+- **Leftover:** `CubeRenderer`'s sticker painting/tapping methods are no longer used by the scan screen.
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)
