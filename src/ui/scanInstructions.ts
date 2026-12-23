@@ -21,6 +21,13 @@ export const TOP_REFERENCE: Readonly<Record<Face, Face>> = {
   B: 'U',
 }
 
+/** "Face 4 of 6", for the face on screen. It only moves on when the user
+ *  does, not the moment a face is captured. */
+export function faceProgress(face: Face, captured: boolean): string {
+  const label = `Face ${CAPTURE_ORDER.indexOf(face) + 1} of ${CAPTURE_ORDER.length}`
+  return captured ? `${label} · captured` : label
+}
+
 /** "Hold the white center facing the camera, blue center on top." */
 export function holdInstruction(face: Face): string {
   const facingName = FACE_COLOR_NAMES[face]

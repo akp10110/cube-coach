@@ -7,6 +7,7 @@ import { CAPTURE_ORDER } from './ui/scanInstructions'
 import { EditScreen } from './ui/EditScreen'
 import { ScanScreen } from './ui/ScanScreen'
 import { SolveScreen } from './ui/SolveScreen'
+import { reviewToFaces } from './ui/reviewFaces'
 import { useScanSession } from './ui/useScanSession'
 
 type Screen = 'solve' | 'edit' | 'scan' | 'review'
@@ -23,6 +24,9 @@ function initialScreen(session: ScanSession): Screen {
 function App() {
   const scanSession = useScanSession()
   const [screen, setScreen] = useState<Screen>(() => initialScreen(scanSession.session))
+  // Memory only: photos are too big for sessionStorage, and nothing breaks
+  // without them after a reload.
+  const [photos, setPhotos] = useState<Partial<Record<Face, string>>>({})
   const [solveState, setSolveState] = useState<FaceletString>(SOLVED)
 
   if (screen === 'scan') {
@@ -34,7 +38,8 @@ function App() {
         priorFaces={scanSession.session.faces}
         seedCentroids={scanSession.session.calibration}
         seedCalibrated={!!scanSession.session.calibration}
-        onScanComplete={({ faces, centroids, calibrated }) => {
+        onScanComplete={({ faces, photos: newPhotos, centroids, calibrated }) => {
+          setPhotos((prev) => ({ ...prev, ...newPhotos }))
           scanSession.recordFaces(faces, calibrated ? centroids : undefined)
           setScreen('review')
         }}
@@ -48,12 +53,15 @@ function App() {
       <EditScreen
         initialState={facesToFaceletString(faces)}
         lowConfidencePositions={new Set(lowConfidencePositions(faces, LOW_CONFIDENCE_THRESHOLD))}
-        onRescanFace={(face) => {
+        photos={photos}
+        onRescanFace={(face, state, unsure) => {
+          scanSession.recordFaces(reviewToFaces(state, unsure))
           scanSession.clearFace(face)
           setScreen('scan')
         }}
         onSolveThisCube={(state) => {
           scanSession.clearSession()
+          setPhotos({})
           setSolveState(state)
           setScreen('solve')
         }}

@@ -3,7 +3,7 @@ import type { Face } from '../core/types'
 import { FACE_ORDER } from '../core/facelets'
 import type { HSV } from '../scan/colorDetect'
 import { FACE_COLOR_NAMES, STICKER_COLORS } from '../render/colors'
-import { holdInstruction } from './scanInstructions'
+import { faceProgress, holdInstruction } from './scanInstructions'
 import { useCamera } from './useCamera'
 import { useFaceCapture } from './useFaceCapture'
 import type { CapturedFace, CaptureMode } from './useFaceCapture'
@@ -12,6 +12,7 @@ import { StickerBoxes } from './StickerBoxes'
 
 export interface ScanCompleteResult {
   faces: Partial<Record<Face, CapturedFace>>
+  photos: Partial<Record<Face, string>>
   centroids: Readonly<Record<Face, HSV>>
   calibrated: boolean
 }
@@ -26,8 +27,7 @@ export interface ScanScreenProps {
    *  scan interrupted by a refresh, or a single face for "Rescan face X". */
   captureOrder?: readonly Face[]
   /** Faces already captured in a previous scan/instance — e.g. the other 5
-   *  when resuming or rescanning. Merged into the "Face X of
-   *  6" count; this instance still only classifies and reports the faces in
+   *  when resuming or rescanning. The duplicate check covers them too; this instance still only classifies and reports the faces in
    *  `captureOrder`. */
   priorFaces?: Partial<Record<Face, CapturedFace>>
   /** Seed centroids so a resume/rescan benefits from a prior calibration
@@ -80,10 +80,8 @@ export function ScanScreen({
   } = useFaceCapture(status === 'ready', { captureOrder, seedCentroids, seedCalibrated, priorFaces })
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
 
-  const allFaces = { ...priorFaces, ...faces }
-
   useEffect(() => {
-    if (isComplete) onScanComplete({ faces, centroids, calibrated })
+    if (isComplete) onScanComplete({ faces, photos, centroids, calibrated })
     // Fires exactly once per scan: `isComplete` flips false -> true and stays
     // true, so this effect body only runs on that single transition.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -115,8 +113,7 @@ export function ScanScreen({
     retake()
   }
 
-  const facesDone = FACE_ORDER.filter((face) => allFaces[face]).length
-  const progressPill = isComplete ? 'All 6 faces scanned' : `Face ${facesDone + 1} of 6`
+  const progressPill = currentFace && !isComplete ? faceProgress(currentFace, mode === 'captured') : 'All 6 faces scanned'
   const captured = currentFace && mode === 'captured' ? faces[currentFace] : undefined
   const photo = currentFace && mode === 'captured' ? photos[currentFace] : undefined
   const boxStickers = captured

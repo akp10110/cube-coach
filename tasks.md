@@ -439,6 +439,12 @@ export function isSolved(s: FaceletString): boolean;
 - **Off-center (`fitGrid`):** before sampling, find the small shift that makes all nine samples most even together. Shared by the live preview and Capture; the shutter itself is unchanged.
 - **Mix-ups (`findOnlySwap`):** if the cube is impossible and exactly one swap of two stickers makes it possible, apply it and mark both unsure. Never touches centers or hand-set colors; with several candidates it changes nothing.
 
+#### ☑ PR-31 `[S]` Clearer scan counter and review screen
+- **Counter:** shows the face on screen ("Face 4 of 6 · captured") and only moves on with Next.
+- **Problem pieces:** named by color and outlined in solid pink, separate from the dashed "unsure" outline.
+- **Confirm step (`ConfirmSticker`):** one unsure sticker at a time beside its photo: Yes / Change, or "All look right". While the cube is impossible it goes on to other suspect stickers (`stickersToCheck`). Answers survive rescanning a face. Photos stay in memory only (D8).
+- **Out of scope:** auto-capture (declined).
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)
