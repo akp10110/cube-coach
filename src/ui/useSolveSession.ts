@@ -24,19 +24,15 @@ export interface SolveSessionApi {
   cursorInSolution: number
   currentMove: Move | null
   isSolved: boolean
-  isPlaying: boolean
-  speed: number
   /** Which turn of a double the picture is showing, 0 when neither. */
   demoCount: 0 | 1 | 2
   canScramble: boolean
   canSolve: boolean
   onScramble: () => void
   onSolve: () => void
-  onIDidIt: () => void
-  onPrev: () => void
-  onNext: () => void
-  onPlayPause: () => void
-  onSpeedChange: (speed: number) => void
+  /** The user made the current move on their cube: show the next one. */
+  onDone: () => void
+  onGoBack: () => void
 }
 
 /**
@@ -69,17 +65,7 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
   // Gates the celebration: without it, a fresh page load (solved, but the
   // user hasn't touched anything) would celebrate before they've done a thing.
   const [hasInteracted, setHasInteracted] = useState(false)
-  const [isPlaying, setIsPlaying] = useState(false)
-  const [speed, setSpeed] = useState(1)
   const [demoCount, setDemoCount] = useState<0 | 1 | 2>(0)
-  // Mirrors `speed` for the onQueueEmpty callback below, which is registered
-  // once when the canvas attaches — reading state directly there would close
-  // over a stale value instead of picking up later speed-slider changes.
-  const speedRef = useRef(1)
-  useEffect(() => {
-    speedRef.current = speed
-  }, [speed])
-
   const updateCueForIndex = useCallback((index: number) => {
     rendererRef.current?.setCue(solutionMovesRef.current[index] ?? null)
   }, [])
@@ -108,11 +94,10 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
         updateCueForIndex(index)
       })
       animator.onQueueEmpty(() => {
-        setIsPlaying(false)
         if (solutionStartCursorRef.current === null) {
           // A scramble batch just finished, not a solve.
           setIsScrambling(false)
-          animator.setSpeed(speedRef.current)
+          animator.setSpeed(1)
         }
       })
     },
@@ -144,9 +129,8 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
 
     setSolveError(null)
     setIsScrambling(true)
-    // Scrambling mid-playback must cancel it, not append after it (PR-09).
+    // Scrambling must replace any unfinished solution, not follow it (PR-09).
     animator.stop()
-    setIsPlaying(false)
     solutionStartCursorRef.current = null
     solutionMovesRef.current = []
     setSolutionMoves([])
@@ -181,36 +165,15 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
       .finally(() => setIsSolving(false))
   }, [isScrambling, isSolving, solverReady, updateCueForIndex])
 
-  const onIDidIt = useCallback(() => {
+  const onDone = useCallback(() => {
     void animatorRef.current?.stepForward()
   }, [])
 
-  const onNext = onIDidIt
-
-  const onPrev = useCallback(() => {
+  const onGoBack = useCallback(() => {
     void animatorRef.current?.stepBack()
   }, [])
 
-  const onPlayPause = useCallback(() => {
-    const animator = animatorRef.current
-    if (!animator) return
-    if (isPlaying) {
-      animator.pause()
-      setIsPlaying(false)
-    } else {
-      animator.play()
-      setIsPlaying(true)
-    }
-  }, [isPlaying])
-
-  const onSpeedChange = useCallback((next: number) => {
-    setSpeed(next)
-    animatorRef.current?.setSpeed(next)
-  }, [])
-
-  // PR-09: space = play/pause, arrows = step. Ignore keystrokes aimed at a
-  // form control (e.g. the speed slider) so its own native arrow-key/space
-  // behavior isn't hijacked.
+  // Arrow keys step through the moves, except inside a form control.
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target
@@ -220,20 +183,17 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
       ) {
         return
       }
-      if (event.code === 'Space') {
+      if (event.code === 'ArrowRight') {
         event.preventDefault()
-        onPlayPause()
-      } else if (event.code === 'ArrowRight') {
-        event.preventDefault()
-        onNext()
+        onDone()
       } else if (event.code === 'ArrowLeft') {
         event.preventDefault()
-        onPrev()
+        onGoBack()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [onPlayPause, onNext, onPrev])
+  }, [onDone, onGoBack])
 
   const currentMove = solutionMoves[cursorInSolution] ?? null
   // Celebration-worthy "solved" requires the user to have done something —
@@ -252,16 +212,11 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
     cursorInSolution,
     currentMove,
     isSolved,
-    isPlaying,
-    speed,
     canScramble: !isScrambling && !isSolving,
     canSolve: solverReady && !isScrambling && !isSolving && !isCubeSolved,
     onScramble,
     onSolve,
-    onIDidIt,
-    onPrev,
-    onNext,
-    onPlayPause,
-    onSpeedChange,
+    onDone,
+    onGoBack,
   }
 }

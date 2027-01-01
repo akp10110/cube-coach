@@ -1,6 +1,6 @@
 import type { FaceletString } from '../core/types'
-import { formatMoves } from '../core/moves'
 import { STICKER_COLORS } from '../render/colors'
+import { CodeStrip } from './CodeStrip'
 import { describeLayer } from './describeLayer'
 import { useSolveSession } from './useSolveSession'
 
@@ -14,9 +14,10 @@ export interface SolveScreenProps {
   onScanCube?: () => void
 }
 
-/** PR-08: real app layout (design-mocks.html screen 2) — header, cube stage,
- *  control panel with follow-mode move card + "I did it", and the secondary
- *  watch-mode transport (prev/play-pause/next/speed). */
+/** The solve screen. While a solution is being followed it shows only what
+ *  the next turn needs: the cube, one instruction and one button (made for
+ *  a 7-year-old, tasks.md section 9 rule 9). Scramble and Solve appear only
+ *  when there is no solution to follow, so a stray tap can't lose it. */
 export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScreenProps) {
   const {
     attachCanvas,
@@ -30,32 +31,28 @@ export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScr
     cursorInSolution,
     currentMove,
     isSolved,
-    isPlaying,
-    speed,
     canScramble,
     canSolve,
     onScramble,
     onSolve,
-    onIDidIt,
-    onPrev,
-    onNext,
-    onPlayPause,
-    onSpeedChange,
+    onDone,
+    onGoBack,
   } = useSolveSession(initialState)
 
   const description = currentMove ? describeLayer(currentMove) : null
   const total = solutionMoves.length
-  const progressPct = total > 0 ? ((cursorInSolution + 1) / total) * 100 : 0
 
   const pillText = isScrambling
     ? 'Scrambling…'
     : isSolving
       ? 'Solving…'
-      : solverMoveCount !== null
-        ? `Quick solve · ${solverMoveCount} moves`
-        : solverReady
-          ? 'Ready'
-          : 'Preparing solver…'
+      : currentMove
+        ? `Move ${cursorInSolution + 1} of ${total}`
+        : solverMoveCount !== null && isSolved
+          ? `Solved in ${solverMoveCount} moves`
+          : solverReady
+            ? 'Ready'
+            : 'Preparing solver…'
 
   return (
     <main className="app-shell">
@@ -73,7 +70,7 @@ export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScr
         <div className="cube-stage">
           <div className="cube-picture">
             <canvas ref={attachCanvas} />
-            {currentMove?.endsWith('2') && (
+            {description?.twice && (
               <span className="turn-count" aria-hidden="true">
                 {demoCount || '×2'}
               </span>
@@ -82,140 +79,109 @@ export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScr
         </div>
 
         <div className="control-panel">
-          {description && currentMove ? (
-            <div className="move-card">
-              <div className="move-card-top">
-                <p className="move-headline">
+          {description ? (
+            <>
+              <div className="progress-bar">
+                <div
+                  className="progress-bar-fill"
+                  style={{ width: `${((cursorInSolution + 1) / total) * 100}%` }}
+                />
+              </div>
+
+              <div className="instruction" aria-live="polite" aria-atomic="true">
+                <p className="instruction-text">
                   <span
                     className="swatch"
                     style={{ background: STICKER_COLORS[description.colorFace] }}
                     aria-hidden="true"
                   />
-                  {description.headline}
+                  {description.headline}{' '}
+                  <span className="instruction-arrow" aria-hidden="true">
+                    {description.arrow}
+                  </span>
                 </p>
-                <span className="notation-chip">{currentMove}</span>
+                {description.twice && (
+                  <span className="twice-badge">
+                    <b aria-hidden="true">×2</b> 2 times
+                  </span>
+                )}
               </div>
-              <p className="move-detail">{description.detail}</p>
-            </div>
-          ) : (
-            <div className={'move-card move-card-empty' + (isSolved ? ' is-celebrating' : '')}>
-              {isSolved && (
-                <span className="confetti" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                </span>
-              )}
-              <p>
-                {isSolved
-                  ? 'Solved!'
-                  : total > 0
-                    ? 'Getting the next move ready…'
-                    : 'Scramble your cube, then hit Solve.'}
+
+              <p className="hold-reminder">
+                Keep <i style={{ background: STICKER_COLORS.U }} aria-hidden="true" />
+                <strong>white</strong> on top,{' '}
+                <i style={{ background: STICKER_COLORS.F }} aria-hidden="true" />
+                <strong>green</strong> facing you
               </p>
-            </div>
+
+              <button className="btn-primary btn-done" onClick={onDone}>
+                Done, next move
+              </button>
+              {cursorInSolution > 0 && (
+                <button className="btn-link" onClick={onGoBack}>
+                  Go back
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <div className={'move-card move-card-empty' + (isSolved ? ' is-celebrating' : '')}>
+                {isSolved && (
+                  <span className="confetti" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                )}
+                <p>
+                  {isSolved
+                    ? 'You solved it!'
+                    : canSolve
+                      ? 'Your cube is ready. Tap Solve.'
+                      : 'Scan your cube, or tap Scramble to try one.'}
+                </p>
+              </div>
+
+              <div className="actions">
+                <button className="btn-secondary" onClick={onScramble} disabled={!canScramble}>
+                  Scramble
+                </button>
+                <button className="btn-primary" onClick={onSolve} disabled={!canSolve}>
+                  Solve
+                </button>
+              </div>
+
+              {!solverReady && !solveError && <p className="hint">Preparing solver…</p>}
+              {solveError && <p className="solve-error">{solveError}</p>}
+            </>
           )}
 
-          <button className="btn-primary" onClick={onIDidIt} disabled={!currentMove}>
-            I did it
-          </button>
-
-          <div className="progress-row">
-            <span>
-              {total > 0 ? `Move ${Math.min(cursorInSolution + 1, total)} of ${total}` : ''}
-            </span>
-            <span>{isPlaying ? 'Watch mode' : 'Follow mode'}</span>
-          </div>
-          <div className="progress-bar">
-            <div className="progress-bar-fill" style={{ width: `${progressPct}%` }} />
-          </div>
-
-          {total > 0 && (
-            <div className="chip-row">
-              {solutionMoves.map((move, index) => (
-                <span
-                  key={index}
-                  className={
-                    'chip' +
-                    (index === cursorInSolution
-                      ? ' is-current'
-                      : index < cursorInSolution
-                        ? ' is-done'
-                        : '')
-                  }
-                >
-                  {formatMoves([move])}
-                </span>
-              ))}
-            </div>
-          )}
-
-          <div className="transport">
-            <button
-              className="transport-btn"
-              onClick={onPrev}
-              disabled={cursorInSolution <= 0}
-              aria-label="Previous move"
-            >
-              ‹
-            </button>
-            <button
-              className="transport-btn"
-              onClick={onPlayPause}
-              disabled={!currentMove && !isPlaying}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-            >
-              {isPlaying ? '❚❚' : '▶'}
-            </button>
-            <button
-              className="transport-btn"
-              onClick={onNext}
-              disabled={!currentMove}
-              aria-label="Next move"
-            >
-              ›
-            </button>
-            <div className="speed-control">
-              <input
-                type="range"
-                min={0.5}
-                max={2}
-                step={0.1}
-                value={speed}
-                onChange={(event) => onSpeedChange(Number(event.target.value))}
-                aria-label="Playback speed"
-              />
-              <span className="speed-pill">Speed {speed.toFixed(1)}×</span>
-            </div>
-          </div>
-
-          <div className="actions">
-            <button className="btn-secondary" onClick={onScramble} disabled={!canScramble}>
-              Scramble
-            </button>
-            <button className="btn-primary" onClick={onSolve} disabled={!canSolve}>
-              Solve
-            </button>
-          </div>
-
-          {!solverReady && !solveError && <p className="hint">Preparing solver…</p>}
-          {solveError && <p className="solve-error">{solveError}</p>}
-
-          {onScanCube && (
+          {!description && onScanCube && (
             <button className="btn-link" onClick={onScanCube}>
               Scan my cube
             </button>
           )}
-          {onEditColors && (
+          {!description && onEditColors && (
             <button className="btn-link" onClick={onEditColors}>
               Enter colors manually
             </button>
           )}
         </div>
       </div>
+
+      {description && (
+        <>
+          <CodeStrip moves={solutionMoves} current={cursorInSolution} />
+          {onScanCube && (
+            <button className="btn-link start-over" onClick={onScanCube}>
+              Start over with a new scan
+            </button>
+          )}
+        </>
+      )}
     </main>
   )
 }
