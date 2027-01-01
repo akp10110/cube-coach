@@ -20,11 +20,10 @@ export const TOP_REFERENCE: Readonly<Record<Face, Face>> = {
   B: 'U',
 }
 
-/** "Face 4 of 6", for the face on screen. It only moves on when the user
- *  does, not the moment a face is captured. */
-export function faceProgress(face: Face, captured: boolean): string {
-  const label = `Face ${CAPTURE_ORDER.indexOf(face) + 1} of ${CAPTURE_ORDER.length}`
-  return captured ? `${label} · captured` : label
+/** "Side 4 of 6", for the side on screen. It only moves on when the user
+ *  does, not the moment a side is captured. */
+export function faceProgress(face: Face): string {
+  return `Side ${CAPTURE_ORDER.indexOf(face) + 1} of ${CAPTURE_ORDER.length}`
 }
 
 /** Whether this side is held with a different color on top than the side

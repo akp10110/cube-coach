@@ -9,7 +9,7 @@ import { useFaceCapture } from './useFaceCapture'
 import type { CapturedFace } from './useFaceCapture'
 import { GUIDE_SIZE } from './scanGeometry'
 import { StickerBoxes } from './StickerBoxes'
-import { HoldInstruction, TopColorBar } from './TopColorGuide'
+import { HoldInstruction, TopColorBar, WrongMiddle } from './TopColorGuide'
 
 export interface ScanCompleteResult {
   faces: Partial<Record<Face, CapturedFace>>
@@ -21,7 +21,8 @@ export interface ScanCompleteResult {
 export interface ScanScreenProps {
   /** Escape hatch for the permission-denied / no-camera states (PR-12 scope). */
   onEnterColorsManually: () => void
-  /** Fires once `captureOrder` finishes. */
+  /** Fires once every side in `captureOrder` is captured and the user has
+   *  checked the last one. */
   onScanComplete: (result: ScanCompleteResult) => void
   /** Faces this instance should still capture, in order. Defaults to the
    *  full U,R,F,D,L,B sequence. Pass the faces not yet done to resume a
@@ -42,7 +43,7 @@ export interface ScanScreenProps {
  * sticker goes and the color read from it (`StickerBoxes`). Capture locks
  * the face and holds its photo behind the boxes, so a misread is easy to
  * spot and tap to fix — the classifier's read is a suggestion, the user is
- * ground truth. Previous/Next move between faces. Fixed U,R,F,D,L,B order
+ * ground truth. Nothing moves on, the last side included, until they say so. Fixed U,R,F,D,L,B order
  * (or a resumed/single-face subset).
  */
 export function ScanScreen({
@@ -63,17 +64,22 @@ export function ScanScreen({
     photos,
     liveStickers,
     liveDebug,
-    duplicateMessage,
+    refusedCenter,
     captureNow,
     retake,
     setCellColor,
     goPrevious,
     goNext,
     canGoPrevious,
-    canGoNext,
+    isLastFace,
     centroids,
     calibrated,
-  } = useFaceCapture(status === 'ready', { captureOrder, seedCentroids, seedCalibrated, priorFaces })
+  } = useFaceCapture(status === 'ready', {
+    captureOrder,
+    seedCentroids,
+    seedCalibrated,
+    priorFaces,
+  })
   const [editingIndex, setEditingIndex] = useState<number | null>(null)
 
   useEffect(() => {
@@ -109,7 +115,8 @@ export function ScanScreen({
     retake()
   }
 
-  const progressPill = currentFace && !isComplete ? faceProgress(currentFace, mode === 'captured') : 'All 6 faces scanned'
+  const progressPill =
+    currentFace && !isComplete ? faceProgress(currentFace) : 'All 6 sides scanned'
   const captured = currentFace && mode === 'captured' ? faces[currentFace] : undefined
   const photo = currentFace && mode === 'captured' ? photos[currentFace] : undefined
   const boxStickers = captured
@@ -146,21 +153,25 @@ export function ScanScreen({
           </div>
         ) : isComplete ? (
           <div className="scan-complete">
-            <p className="scan-complete-title">All 6 faces scanned!</p>
+            <p className="scan-complete-title">All 6 sides scanned!</p>
           </div>
         ) : (
           currentFace && (
             <>
-              <p className={'scan-instruction' + (duplicateMessage ? ' is-notice' : '')}>
-                {mode === 'captured'
-                  ? 'Check the colors. Tap a box to fix it, then tap Next.'
-                  : (duplicateMessage ?? (
-                      <HoldInstruction
-                        face={currentFace}
-                        topChanged={topColorChanged(currentFace, captureOrder ?? CAPTURE_ORDER)}
-                      />
-                    ))}
-              </p>
+              {captured ? (
+                <div className="scan-check">
+                  <p className="scan-check-title">Do the colors match your cube?</p>
+                  <p>Tap a box to fix a color.</p>
+                </div>
+              ) : (
+                <HoldInstruction
+                  face={currentFace}
+                  topChanged={topColorChanged(currentFace, captureOrder ?? CAPTURE_ORDER)}
+                />
+              )}
+              <div aria-live="polite">
+                {refusedCenter && <WrongMiddle seen={refusedCenter} needed={currentFace} />}
+              </div>
               <div className="scan-viewport" style={{ width: GUIDE_SIZE, height: GUIDE_SIZE }}>
                 <video
                   ref={attachVideoAndCamera}
@@ -170,7 +181,11 @@ export function ScanScreen({
                   muted
                 />
                 {photo && (
-                  <img src={photo} alt="" className={'scan-video' + (mirrored ? ' is-mirrored' : '')} />
+                  <img
+                    src={photo}
+                    alt=""
+                    className={'scan-video' + (mirrored ? ' is-mirrored' : '')}
+                  />
                 )}
                 <TopColorBar face={currentFace} />
                 <StickerBoxes
@@ -209,34 +224,48 @@ export function ScanScreen({
                 </div>
               )}
 
-              <div className="scan-controls-row">
-                <button
-                  type="button"
-                  className="scan-nav-btn"
-                  disabled={!canGoPrevious}
-                  onClick={handlePrevious}
-                >
-                  Previous
-                </button>
-                {mode === 'live' ? (
-                  <button
-                    type="button"
-                    className="scan-capture-btn"
-                    aria-label="Capture this face"
-                    disabled={!liveStickers || !!duplicateMessage}
-                    onClick={handleCapture}
-                  >
-                    <span />
+              <div className="scan-controls">
+                {captured ? (
+                  <button type="button" className="btn-primary btn-done" onClick={handleNext}>
+                    {!isLastFace
+                      ? 'Looks good, next side'
+                      : captureOrder?.length === 1
+                        ? 'Use this photo'
+                        : 'All done, check my cube'}
                   </button>
                 ) : (
-                  <button type="button" className="btn-secondary" onClick={handleRetake}>
-                    Retake
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="scan-capture-btn"
+                      aria-label="Take the photo"
+                      disabled={!liveStickers}
+                      onClick={handleCapture}
+                    >
+                      <span />
+                    </button>
+                    <p className="hint">Tap to take the photo</p>
+                  </>
                 )}
-                <button type="button" className="scan-nav-btn" disabled={!canGoNext} onClick={handleNext}>
-                  Next
-                </button>
+                <div className="scan-links">
+                  {captured && (
+                    <button type="button" className="btn-link" onClick={handleRetake}>
+                      Retake
+                    </button>
+                  )}
+                  {canGoPrevious && (
+                    <button type="button" className="btn-link" onClick={handlePrevious}>
+                      Back to the side before
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {!captured && currentFace === CAPTURE_ORDER[0] && (
+                <p className="scan-tip">
+                  The middle sticker never moves. It tells you which side is which.
+                </p>
+              )}
 
               {import.meta.env.DEV && liveDebug && (
                 <div className="scan-dev-overlay" aria-hidden="true">

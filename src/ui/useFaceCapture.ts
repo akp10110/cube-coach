@@ -4,8 +4,7 @@ import { FACE_ORDER } from '../core/facelets'
 import type { ClassificationDebugInfo, ClassifiedSticker, ColorMatch, HSV, StickerSample } from '../scan/colorDetect'
 import { DEFAULT_CENTROIDS, classifyColorDebug, classifySticker, sampleGrid } from '../scan/colorDetect'
 import { resolveCube } from '../scan/resolveCube'
-import { evaluateCapture } from '../scan/captureEligibility'
-import { isLikelyRequestedSide } from '../scan/duplicateGuard'
+import { isDuplicateCenter, isLikelyRequestedSide } from '../scan/duplicateGuard'
 import { CAPTURE_ORDER } from './scanInstructions'
 import { TARGET_INSET_FRACTION } from './scanGeometry'
 
@@ -65,6 +64,8 @@ export interface FaceCaptureApi {
    *  captured; the camera keeps streaming but no longer
    *  drives that face's colors. */
   mode: CaptureMode
+  /** Every face is captured and the user said so with `goNext`. Capturing
+   *  the last face is not enough: its photo needs checking like the rest. */
   isComplete: boolean
   /** Finalized (captured) faces so far, in the shape of core's `FaceScan`. */
   faces: Partial<Record<Face, CapturedFace>>
@@ -76,13 +77,13 @@ export interface FaceCaptureApi {
   /** Per-cell HSV + nearest/runner-up centroid breakdown behind the live
    *  frame's classification, for the `/dev` overlay only. */
   liveDebug: ClassificationDebugInfo[] | null
-  /** Set (with a friendly message) when the live frame's center already
-   *  belongs to another captured face — captureNow refuses to lock a
-   *  duplicate, matching this notice. `null` outside 'live' mode. */
-  duplicateMessage: string | null
+  /** The center color of a capture that was just refused because another
+   *  face already has it. Only ever set by tapping the shutter: the live
+   *  feed may be showing a wall. Cleared once the right center is in view. */
+  refusedCenter: Face | null
   /** Shutter: classifies the current live frame and locks it as
-   *  `currentFace`'s capture — 'live' mode only, no-ops on a duplicate
-   *  center. Does not advance the cursor; the user taps Next. */
+   *  `currentFace`'s capture — 'live' mode only; a duplicate center is
+   *  refused and reported as `refusedCenter`. Does not advance the cursor; the user taps Next. */
   captureNow: () => void
   /** Clears `currentFace`'s capture so it can be reshot live. */
   retake: () => void
@@ -90,9 +91,10 @@ export interface FaceCaptureApi {
    *  No-op if `face` isn't captured. */
   setCellColor: (face: Face, index: number, color: Face) => void
   goPrevious: () => void
+  /** Moves on from a captured face; on the last one, finishes the scan. */
   goNext: () => void
   canGoPrevious: boolean
-  canGoNext: boolean
+  isLastFace: boolean
   /** Current classification centroids — DEFAULT_CENTROIDS (or `seedCentroids`)
    *  until all six centers are in, then the recalibrated set. */
   centroids: Readonly<Record<Face, HSV>>
@@ -170,10 +172,9 @@ export function classifyFrame(
 /**
  * Drives the tap-to-capture scan flow — the full 6-face sequence, or (per
  * `options.captureOrder`) a single-face rescan. Every ~200ms the current
- * frame is classified for the live preview (the boxes over the video) and to
- * watch for a duplicate center. Tapping the
- * shutter locks that reading onto `currentFace` — refused, with a friendly
- * message, if its center already belongs to another captured face; a
+ * frame is classified for the live preview (the boxes over the video).
+ * Tapping the shutter locks that reading onto `currentFace` — refused, and
+ * reported as `refusedCenter`, if its center already belongs to another captured face; a
  * low-confidence sticker no longer blocks the capture, it's just marked (by
  * the caller, via each `CapturedFace`'s `confidence`) so it can be tapped
  * and fixed afterward. Previous/Next revisit any face in
@@ -186,12 +187,15 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
   const videoElRef = useRef<HTMLVideoElement | null>(null)
   const hiddenCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const [cursorIndex, setCursorIndex] = useState(0)
+  const [finished, setFinished] = useState(false)
+  const [refusedCenter, setRefusedCenter] = useState<Face | null>(null)
   const [storedFaces, setStoredFaces] = useState<Partial<Record<Face, StoredReading>>>({})
   const [liveStickers, setLiveStickers] = useState<ClassifiedSticker[] | null>(null)
   const [liveDebug, setLiveDebug] = useState<ClassificationDebugInfo[] | null>(null)
 
   const currentFace = captureOrder[cursorIndex] ?? null
-  const isComplete = captureOrder.every((face) => storedFaces[face] !== undefined)
+  const isLastFace = cursorIndex === captureOrder.length - 1
+  const isComplete = finished && captureOrder.every((face) => storedFaces[face] !== undefined)
   const mode: CaptureMode = currentFace && storedFaces[currentFace] ? 'captured' : 'live'
 
   /** Derived, not stored: recomputed from `storedFaces` whenever it
@@ -255,27 +259,18 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
     return [...own, ...prior]
   }, [faces, options.priorFaces])
 
-  /** The one duplicate check — shared by the live notice and the shutter. */
-  const findDuplicate = useCallback(
-    (stickers: readonly ClassifiedSticker[], face: Face): string | null => {
+  /** Whether another captured face already has this reading's center. */
+  const isDuplicate = useCallback(
+    (stickers: readonly ClassifiedSticker[], face: Face): boolean => {
       const capturedCenters = FACE_ORDER.flatMap((f) => {
         const stored = storedFaces[f]
         return stored ? [stored.samples[4].hsv] : []
       })
-      if (isLikelyRequestedSide(stickers[4].hsv, face, centroids, capturedCenters)) return null
-      return evaluateCapture(
-        { classifications: stickers.map((s) => s.color), confidences: stickers.map((s) => s.confidence) },
-        existingCenters,
-        face,
-      ).duplicateMessage
+      if (isLikelyRequestedSide(stickers[4].hsv, face, centroids, capturedCenters)) return false
+      return isDuplicateCenter(stickers[4].color, existingCenters)
     },
     [storedFaces, centroids, existingCenters],
   )
-
-  const duplicateMessage = useMemo(() => {
-    if (!currentFace || mode !== 'live' || !liveStickers) return null
-    return findDuplicate(liveStickers, currentFace)
-  }, [currentFace, mode, liveStickers, findDuplicate])
 
   useEffect(() => {
     if (!active) return undefined
@@ -290,7 +285,9 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
       if (!image) return
 
       const samples = sampleGrid(image)
-      setLiveStickers(classifyFrame(samples, centroids, calibrated))
+      const classified = classifyFrame(samples, centroids, calibrated)
+      setLiveStickers(classified)
+      if (classified[4].color === currentFace) setRefusedCenter(null)
       if (import.meta.env.DEV) {
         setLiveDebug(samples.map((s) => classifyColorDebug(s.hsv, centroids)))
       }
@@ -298,7 +295,7 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
 
     const interval = setInterval(tick, SAMPLE_INTERVAL_MS)
     return () => clearInterval(interval)
-  }, [active, centroids, calibrated])
+  }, [active, centroids, calibrated, currentFace])
 
   const captureNow = useCallback(() => {
     if (mode !== 'live' || !currentFace) return
@@ -310,11 +307,15 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
     if (!image) return
     const samples = sampleGrid(image)
     const classified = classifyFrame(samples, centroids, calibrated)
-    if (findDuplicate(classified, currentFace)) return
+    if (isDuplicate(classified, currentFace)) {
+      setRefusedCenter(classified[4].color)
+      return
+    }
+    setRefusedCenter(null)
     const photo = takePhoto(video)
 
     setStoredFaces((prev) => ({ ...prev, [currentFace]: { samples, overrides: {}, photo } }))
-  }, [mode, currentFace, centroids, calibrated, findDuplicate])
+  }, [mode, currentFace, centroids, calibrated, isDuplicate])
 
   const retake = useCallback(() => {
     if (!currentFace || !storedFaces[currentFace]) return
@@ -334,12 +335,15 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
   }, [])
 
   const goPrevious = useCallback(() => {
+    setRefusedCenter(null)
     setCursorIndex((i) => Math.max(0, i - 1))
   }, [])
 
   const goNext = useCallback(() => {
-    setCursorIndex((i) => Math.min(captureOrder.length - 1, i + 1))
-  }, [captureOrder.length])
+    if (mode !== 'captured') return
+    if (isLastFace) setFinished(true)
+    else setCursorIndex((i) => i + 1)
+  }, [mode, isLastFace])
 
   const attachVideo = useCallback((el: HTMLVideoElement | null) => {
     videoElRef.current = el
@@ -354,14 +358,14 @@ export function useFaceCapture(active: boolean, options: FaceCaptureOptions = {}
     photos,
     liveStickers,
     liveDebug,
-    duplicateMessage,
+    refusedCenter,
     captureNow,
     retake,
     setCellColor,
     goPrevious,
     goNext,
     canGoPrevious: cursorIndex > 0,
-    canGoNext: cursorIndex < captureOrder.length - 1,
+    isLastFace,
     centroids,
     calibrated,
   }

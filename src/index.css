@@ -763,7 +763,7 @@ body {
 }
 
 .top-color-bar b {
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 
 .color-name {
@@ -868,62 +868,98 @@ body {
 
 /* PR-14: guided 6-face scan flow. */
 
-.scan-instruction {
-  margin: 0 0 14px;
-  font-size: 15px;
-  color: #c6cad2;
-  line-height: 1.5;
-  text-align: center;
-  max-width: 280px;
-}
-
-/* Duplicate-center guard message ("That looks like the orange side
- * again…") — the accent, not an error color: this is a normal, expected
- * beat in scanning, not a mistake to blame the user for (section 9 rule 4). */
-.scan-instruction.is-notice {
-  color: var(--cc-accent-text);
-}
-
-.scan-controls-row {
+/* Two small steps next to a picture of the cube. */
+.hold-steps {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  max-width: 280px;
+  margin-bottom: 14px;
+}
+
+.cube-guide {
+  flex-shrink: 0;
+  width: 92px;
+}
+
+.hold-steps ol {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.hold-steps li + li {
+  margin-top: 8px;
+}
+
+.hold-steps li::marker {
+  color: var(--cc-accent-text);
+  font-weight: 500;
+}
+
+/* The accent, not an error color: a normal beat in scanning, not a mistake
+ * to blame the user for (section 9 rule 4). */
+.wrong-middle {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--cc-accent);
+  border-radius: 10px;
+  background: var(--cc-accent-tint);
+  font-size: 15px;
+}
+
+.scan-check {
+  margin-bottom: 14px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--cc-text-2);
+}
+
+.scan-check p {
+  margin: 0;
+}
+
+.scan-check .scan-check-title {
+  color: var(--cc-text);
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.scan-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
   margin-top: 16px;
 }
 
-/* Confirm/Retake share the row evenly instead of each claiming the
- * `.btn-primary`/`.btn-secondary` default full width. */
-.scan-controls-row .btn-primary,
-.scan-controls-row .btn-secondary {
+.scan-links {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+}
+
+.scan-links .btn-link {
   width: auto;
-  flex: 1;
+  font-size: 14px;
 }
 
-.scan-nav-btn {
-  flex: 1;
-  padding: 10px 4px;
-  font-size: 13px;
-  color: var(--cc-text);
-  background: none;
-  border: 1px solid var(--cc-border);
+.scan-tip {
+  margin: 14px 0 0;
+  padding: 9px 12px;
   border-radius: 10px;
-  cursor: pointer;
-}
-
-.scan-nav-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
+  background: var(--cc-surface);
+  color: #c6cad2;
+  font-size: 14px;
 }
 
 .scan-capture-btn {
   flex-shrink: 0;
-  width: 46px;
-  height: 46px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
-  border: 3px solid var(--cc-text);
+  border: 4px solid var(--cc-text);
   background: none;
   padding: 0;
   display: flex;
@@ -938,10 +974,10 @@ body {
 }
 
 .scan-capture-btn span {
-  width: 32px;
-  height: 32px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: var(--cc-text);
+  background: var(--cc-accent);
 }
 
 .scan-complete {
