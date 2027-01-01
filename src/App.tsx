@@ -157,28 +157,6 @@ function App() {
     )
   }
 
-  if (screen === 'learn') {
-    return (
-      <LearnPath
-        hasMetCube={hasMetCube}
-        onMeetCube={() => setScreen('meet')}
-        onHome={() => setScreen('home')}
-      />
-    )
-  }
-
-  if (screen === 'meet') {
-    return (
-      <MeetYourCube
-        onFinish={() => {
-          setHasMetCube(true)
-          setScreen('learn')
-        }}
-        onLeave={() => setScreen('learn')}
-      />
-    )
-  }
-
   if (screen === 'home') {
     return (
       <HomeScreen
