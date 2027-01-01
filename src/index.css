@@ -108,9 +108,33 @@ body {
   padding: 24px 12px;
 }
 
-.cube-stage canvas {
+.cube-picture {
+  position: relative;
   width: 100%;
-  max-width: 360px;
+  max-width: 420px;
+}
+
+/* "×2", then counts 1, 2 with the demo. Teal is used for nothing else. */
+.turn-count {
+  position: absolute;
+  top: 2%;
+  right: 2%;
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #2dd4bf;
+  color: #04342c;
+  font-size: 26px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.cube-stage canvas {
+  display: block;
+  width: 100%;
   aspect-ratio: 1;
   touch-action: none;
 }

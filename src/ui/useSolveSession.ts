@@ -26,6 +26,8 @@ export interface SolveSessionApi {
   isSolved: boolean
   isPlaying: boolean
   speed: number
+  /** Which turn of a double the picture is showing, 0 when neither. */
+  demoCount: 0 | 1 | 2
   canScramble: boolean
   canSolve: boolean
   onScramble: () => void
@@ -69,6 +71,7 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
   const [hasInteracted, setHasInteracted] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
+  const [demoCount, setDemoCount] = useState<0 | 1 | 2>(0)
   // Mirrors `speed` for the onQueueEmpty callback below, which is registered
   // once when the canvas attaches — reading state directly there would close
   // over a stale value instead of picking up later speed-slider changes.
@@ -91,6 +94,7 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
       const renderer = new CubeRenderer(canvas)
       const animator = new Animator(renderer, initialState)
       rendererRef.current = renderer
+      renderer.onDemoCount(setDemoCount)
       animatorRef.current = animator
 
       animator.onMoveComplete((_move, cursor) => {
@@ -109,7 +113,6 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
           // A scramble batch just finished, not a solve.
           setIsScrambling(false)
           animator.setSpeed(speedRef.current)
-          animator.setAutoOrbit(true)
         }
       })
     },
@@ -150,7 +153,6 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
     setCursorInSolution(-1)
     rendererRef.current?.setCue(null)
 
-    animator.setAutoOrbit(false)
     animator.setSpeed(BASE_DURATION_MS / SCRAMBLE_MOVE_MS)
     animator.enqueue(randomScramble())
     animator.play()
@@ -240,6 +242,7 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
 
   return {
     attachCanvas,
+    demoCount,
     solverReady,
     isScrambling,
     isSolving,

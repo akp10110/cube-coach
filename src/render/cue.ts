@@ -1,12 +1,10 @@
-import { Vector3 } from 'three'
 import type { Face, Move } from '../core/types'
 
 /**
- * Pure geometry for the move-guidance cue (tasks.md section 9 rules 2/3/8):
- * the curved in-plane arrow drawn on the turning face, swept by exactly the
- * turn's angle. `MOVE_AXIS`/`angleForMove` are the single source of truth
- * for a move's rotation axis/direction — CubeRenderer's pivot tween and this
- * arc both read from here so they can never silently drift apart.
+ * Pure geometry and timing for the move-guidance cue (tasks.md section 9
+ * rules 7/8): where the arrow runs and how the demo repeats.
+ * `MOVE_AXIS`/`angleForMove` are the single source of truth for a move's
+ * rotation axis/direction; tests hold the arrow to them.
  */
 
 export type MoveAxis = 'x' | 'y' | 'z'
@@ -34,21 +32,6 @@ export const MOVE_AXIS: Readonly<
 
 export const AXIS_INDEX: Readonly<Record<MoveAxis, 0 | 1 | 2>> = { x: 0, y: 1, z: 2 }
 
-const AXIS_VECTOR: Readonly<Record<MoveAxis, Vector3>> = {
-  x: new Vector3(1, 0, 0),
-  y: new Vector3(0, 1, 0),
-  z: new Vector3(0, 0, 1),
-}
-
-/** Reference "up" direction within each face's plane (perpendicular to its
- *  axis), used as the arc's zero-angle position so the sweep is centered on
- *  the face rather than starting from an arbitrary edge. */
-const REFERENCE_RADIAL: Readonly<Record<MoveAxis, Vector3>> = {
-  x: new Vector3(0, 1, 0),
-  y: new Vector3(0, 0, 1),
-  z: new Vector3(0, 1, 0),
-}
-
 export function angleForMove(move: Move): { axis: MoveAxis; layer: -1 | 1; angle: number } {
   const face = move[0] as Face
   const modifier = move.slice(1)
@@ -68,31 +51,62 @@ export interface ArcPoint {
   z: number
 }
 
-/**
- * Points along the guidance arc for `move`: lies in the plane of its turning
- * face, centered on the face, swept by exactly the turn's angle (90 deg for
- * quarter turns, 180 deg for double turns — "arrow sweep must match the
- * turn amount") in the same rotational sense as the real turn. `faceDistance`
- * is how far outward along the axis the arc plane sits (outer sticker
- * surface plus a small offset so it doesn't z-fight the stickers).
- */
-export function guidanceArcPoints(
-  move: Move,
-  radius: number,
-  faceDistance: number,
-  segments = 24,
-): ArcPoint[] {
-  const { axis, layer, angle } = angleForMove(move)
-  const axisVector = AXIS_VECTOR[axis]
-  const center = axisVector.clone().multiplyScalar(layer * faceDistance)
-  const reference = REFERENCE_RADIAL[axis].clone().multiplyScalar(radius)
+/** Just outside the sticker surface, so the arrow sits on the cube. */
+const ARROW_DISTANCE = 1.57
 
-  const points: ArcPoint[] = []
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments
-    const theta = -angle / 2 + angle * t
-    const point = reference.clone().applyAxisAngle(axisVector, theta).add(center)
-    points.push({ x: point.x, y: point.y, z: point.z })
+/**
+ * Where the arrow runs for `move`, tail first. It is drawn on a part of the
+ * moving row that shows from the guide view (white on top, green in front,
+ * red on the right), never on a hidden side: the bottom, left and back sides
+ * are half of all moves and their own faces can't be seen.
+ */
+export function arrowPath(move: Move): ArcPoint[] {
+  const at = (x: number, y: number, z: number): ArcPoint => ({ x, y, z })
+  const s = ARROW_DISTANCE
+  const clockwise: Record<Face, () => ArcPoint[]> = {
+    U: () => [at(1.25, 1, s), at(-1.3, 1, s)],
+    D: () => [at(-1.25, -1, s), at(1.3, -1, s)],
+    R: () => [at(1, -1.25, s), at(1, 1.3, s)],
+    L: () => [at(-1, 1.25, s), at(-1, -1.3, s)],
+    // Seen straight on, so a real curve; most of a circle, like a clock hand.
+    F: () =>
+      Array.from({ length: 31 }, (_, i) => {
+        const angle = ((215 - i * 8) * Math.PI) / 180
+        return at(1.05 * Math.cos(angle), 1.05 * Math.sin(angle), s)
+      }),
+    // Up the back edge of the right side, then across the back of the top.
+    B: () => [at(s, -0.9, -1), at(s, s, -1), at(-1.3, s, -1)],
   }
-  return points
+  const path = clockwise[move[0] as Face]()
+  return move.endsWith("'") ? path.reverse() : path
+}
+
+const DEMO_WAIT_MS = 1000
+const DEMO_TURN_MS = 1100
+const DEMO_PAUSE_MS = 600
+const DEMO_HOLD_MS = 1500
+
+export interface DemoFrame {
+  /** Quarter turns done so far, 0..2, eased. */
+  quarters: number
+  /** Which turn of a double is being shown; 0 before it starts and for
+   *  single turns. */
+  count: 0 | 1 | 2
+}
+
+/** The repeating demo of an upcoming move, `elapsedMs` after it appeared.
+ *  A double turn is two separate turns with a pause, so it can be counted. */
+export function demoFrame(move: Move, elapsedMs: number): DemoFrame {
+  const double = move.endsWith('2')
+  const second = DEMO_WAIT_MS + DEMO_TURN_MS + DEMO_PAUSE_MS
+  const length = (double ? second : DEMO_WAIT_MS) + DEMO_TURN_MS + DEMO_HOLD_MS
+  const t = elapsedMs % length
+  const turned = (start: number): number => {
+    const k = Math.max(0, Math.min(1, (t - start) / DEMO_TURN_MS))
+    return k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2
+  }
+  return {
+    quarters: turned(DEMO_WAIT_MS) + (double ? turned(second) : 0),
+    count: !double || t < DEMO_WAIT_MS ? 0 : t < second ? 1 : 2,
+  }
 }

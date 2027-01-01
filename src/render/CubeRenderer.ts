@@ -1,8 +1,16 @@
 import * as THREE from 'three'
 import type { Face, FaceletString, Move } from '../core/types'
 import { faceletAt } from '../core/facelets'
-import { ACCENT_COLOR, CUBE_BODY_COLOR, CUE_DIM_OPACITY, LOW_CONFIDENCE_COLOR, STICKER_COLORS } from './colors'
-import { AXIS_INDEX, angleForMove, guidanceArcPoints } from './cue'
+import {
+  ACCENT_COLOR,
+  CUBE_BODY_COLOR,
+  LOW_CONFIDENCE_COLOR,
+  STAGE_COLOR,
+  STICKER_COLORS,
+  dimColor,
+} from './colors'
+import { buildArrow } from './arrowGeometry'
+import { AXIS_INDEX, angleForMove, arrowPath, demoFrame } from './cue'
 import {
   angleDelta,
   DEFAULT_PITCH,
@@ -38,9 +46,14 @@ const LOCAL_FACE_NORMAL: Readonly<Record<LocalFace, THREE.Vector3>> = {
 
 const OUTLINE_EPSILON = 0.02
 const ORBIT_DURATION_MS = 400
-const ARC_RADIUS = SPACING * 0.85
-const ARC_FACE_DISTANCE = SPACING + CUBELET_SIZE / 2 + 0.05
-const ARROWHEAD_SIZE = 0.12
+/** Arrow sizes, in cubelets. Dark edge, white edge, then the accent, so it
+ *  stands out on every sticker color. */
+const ARROW_HEAD_SIZE = 0.227
+const ARROW_LAYERS = [
+  { color: STAGE_COLOR, lineWidth: 0.227, headBorder: 0.12 },
+  { color: '#FFFFFF', lineWidth: 0.173, headBorder: 0.067 },
+  { color: '#6F5CF2', lineWidth: 0.113, headBorder: 0.007 },
+]
 /** Below this screen-pixel movement between pointerdown and pointerup, a
  *  gesture counts as a tap (sticker pick) rather than a drag-rotate. */
 const TAP_MOVE_THRESHOLD_PX = 6
@@ -50,6 +63,8 @@ interface Cubelet {
   materials: THREE.MeshBasicMaterial[]
   /** localFace -> (face, index) into the facelet string, only for outer faces. */
   stickers: Partial<Record<LocalFace, { face: Face; index: number }>>
+  /** Undimmed color of each outer face. */
+  colors: Partial<Record<LocalFace, string>>
   /** Accent outline shown around a sticker while it's part of the active move cue. */
   outlines: Partial<Record<LocalFace, THREE.LineLoop>>
   /** Amber outline shown on a sticker flagged low-confidence during a scan
@@ -68,7 +83,6 @@ interface Cubelet {
 interface StickerLocation {
   cubelet: Cubelet
   localFace: LocalFace
-  materialIndex: number
 }
 
 function stickerKey(face: Face, index: number): string {
@@ -138,20 +152,21 @@ export class CubeRenderer {
   private pointerDownAt: { x: number; y: number } | null = null
   private stickerTapCallback: ((sticker: { face: Face; index: number }) => void) | null = null
 
-  // Move-guidance cue (section 9 rules 2/3/8): the dashed accent arc drawn
-  // in the turning face's plane, with a small arrowhead at its end. The
-  // "flowing dashes" look is done by hand: classic LineDashedMaterial has no
-  // offset uniform, so each frame we re-write the lineDistance attribute
-  // from a fixed base plus a growing (wrapped) offset.
-  private readonly cueArc: THREE.Line
-  private readonly cueArrowhead: THREE.Mesh
-  private cueBaseDistances: Float32Array | null = null
-  private cueFlowOffset = 0
-  private lastFrameTime = performance.now()
+  // Move guidance (section 9 rule 8): see setCue.
+  private cueMove: Move | null = null
+  private readonly arrowScene = new THREE.Scene()
+  private readonly arrowCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1, 1)
+  private readonly arrow = new THREE.Group()
+  /** View the arrow was last drawn for. */
+  private arrowView = ''
+  private demo: { start: number; pivot: THREE.Group; cubelets: readonly Cubelet[] } | null = null
+  private demoCount: 0 | 1 | 2 = 0
+  private demoCountCallback: ((count: 0 | 1 | 2) => void) | null = null
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+    this.renderer.setClearColor(STAGE_COLOR)
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 
     this.scene = new THREE.Scene()
@@ -164,19 +179,20 @@ export class CubeRenderer {
     this.stickerLocations = this.buildStickerLocations()
     this.applyOrientation()
 
-    this.cueArc = new THREE.Line(
-      new THREE.BufferGeometry(),
-      new THREE.LineDashedMaterial({ color: ACCENT_COLOR, dashSize: 0.12, gapSize: 0.08 }),
-    )
-    this.cueArc.visible = false
-    this.cubeGroup.add(this.cueArc)
-
-    this.cueArrowhead = new THREE.Mesh(
-      new THREE.ConeGeometry(ARROWHEAD_SIZE * 0.6, ARROWHEAD_SIZE, 10),
-      new THREE.MeshBasicMaterial({ color: ACCENT_COLOR }),
-    )
-    this.cueArrowhead.visible = false
-    this.cubeGroup.add(this.cueArrowhead)
+    ARROW_LAYERS.forEach(({ color }, i) => {
+      const material = new THREE.MeshBasicMaterial({
+        color,
+        side: THREE.DoubleSide,
+        depthTest: false,
+        depthWrite: false,
+      })
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material)
+      mesh.renderOrder = i
+      mesh.frustumCulled = false
+      this.arrow.add(mesh)
+    })
+    this.arrow.visible = false
+    this.arrowScene.add(this.arrow)
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize())
     this.resizeObserver.observe(canvas)
@@ -195,9 +211,11 @@ export class CubeRenderer {
         LocalFace,
         { face: Face; index: number },
       ][]) {
-        const materialIndex = LOCAL_FACE_ORDER.indexOf(localFace)
-        const color = STICKER_COLORS[faceletAt(facelets, sticker.face, sticker.index)]
-        cubelet.materials[materialIndex].color.set(color)
+        this.setSticker(
+          cubelet,
+          localFace,
+          STICKER_COLORS[faceletAt(facelets, sticker.face, sticker.index)],
+        )
       }
     }
   }
@@ -212,7 +230,7 @@ export class CubeRenderer {
   paintSticker(face: Face, index: number, hex: string): void {
     const location = this.stickerLocations.get(stickerKey(face, index))
     if (!location) return
-    location.cubelet.materials[location.materialIndex].color.set(hex)
+    this.setSticker(location.cubelet, location.localFace, hex)
   }
 
   /** Paints all 9 stickers of `face` in one call, row-major. */
@@ -236,9 +254,7 @@ export class CubeRenderer {
 
   /**
    * Eases the camera to the nearest three-quarter view that brings `face`
-   * into view — the same orbit math `animateMove`'s hidden-face auto-orbit
-   * uses, exposed directly so a view with no moves playing (the scan flow)
-   * can still keep the model facing whichever side is being captured.
+   * into view, for views with no moves playing.
    */
   showFace(face: Face, durationMs = ORBIT_DURATION_MS): Promise<void> {
     const target = orientationShowingFace(face, this.yaw, this.pitch)
@@ -286,96 +302,138 @@ export class CubeRenderer {
    * and recolors via setState from `nextState` so the result is pixel-exact
    * regardless of prior tween drift (PR-07 hard requirement).
    *
-   * Also implements the section 9 rule 7 hidden-face auto-orbit: if the
-   * move's face isn't currently visible, the camera eases to a three-quarter
-   * view that shows it before the turn animates, then eases back to the
-   * orientation it started from — the user must never be asked to perform a
-   * move they can't see happening.
+   * The view stays put, so "white on top, green facing you" holds for the
+   * whole solve (section 9 rule 7).
    */
-  async animateMove(
-    move: Move,
-    nextState: FaceletString,
-    durationMs: number,
-    options?: { autoOrbit?: boolean },
-  ): Promise<void> {
+  async animateMove(move: Move, nextState: FaceletString, durationMs: number): Promise<void> {
     if (this.disposed) return
-
     this.setCue(null)
-
-    const face = move[0] as Face
-    const priorOrientation = { yaw: this.yaw, pitch: this.pitch }
-    const autoOrbit = options?.autoOrbit ?? true
-    const needsOrbit = autoOrbit && !isFaceVisible(face, this.yaw, this.pitch)
-    if (needsOrbit) {
-      const target = orientationShowingFace(face, this.yaw, this.pitch)
-      await this.orbitTo(target.yaw, target.pitch, ORBIT_DURATION_MS)
-    }
-
     await this.turnLayer(move, nextState, durationMs)
-
-    if (needsOrbit) {
-      await this.orbitTo(priorOrientation.yaw, priorOrientation.pitch, ORBIT_DURATION_MS)
-    }
   }
 
   /**
-   * Shows (or clears, when `move` is null) the follow-mode guidance cue for
-   * an upcoming move: the whole physical slab (turning face + adjacent
-   * strips) stays at full opacity with an accent outline band, everything
-   * else dims to CUE_DIM_OPACITY, and a dashed accent arrow sweeps the
-   * turning face's plane by exactly the turn amount.
+   * Shows (or clears, when `move` is null) the guidance for an upcoming
+   * move: the moving row keeps its colors and outline, the rest dims, a big
+   * arrow runs along the part of the row that can be seen, and the row
+   * itself slowly repeats the turn.
    */
   setCue(move: Move | null): void {
-    if (move === null) {
-      for (const cubelet of this.cubelets) {
-        for (const localFace of Object.keys(cubelet.stickers) as LocalFace[]) {
-          const material = cubelet.materials[LOCAL_FACE_ORDER.indexOf(localFace)]
-          material.opacity = 1
-          const outline = cubelet.outlines[localFace]
-          if (outline) outline.visible = false
-        }
-      }
-      this.cueArc.visible = false
-      this.cueArrowhead.visible = false
-      return
-    }
-
-    const { axis, layer } = angleForMove(move)
-    const axisIndex = AXIS_INDEX[axis]
-    const layerCoords = new Set(this.cubelets.filter((c) => c.coord[axisIndex] === layer))
-
+    this.stopDemo()
+    this.cueMove = move
+    this.arrowView = ''
+    this.arrow.visible = false
+    const turning = move && angleForMove(move)
     for (const cubelet of this.cubelets) {
-      const inLayer = layerCoords.has(cubelet)
+      const inLayer = !turning || cubelet.coord[AXIS_INDEX[turning.axis]] === turning.layer
       for (const localFace of Object.keys(cubelet.stickers) as LocalFace[]) {
-        const material = cubelet.materials[LOCAL_FACE_ORDER.indexOf(localFace)]
-        material.opacity = inLayer ? 1 : CUE_DIM_OPACITY
+        this.setSticker(cubelet, localFace, cubelet.colors[localFace], !inLayer)
         const outline = cubelet.outlines[localFace]
-        if (outline) outline.visible = inLayer
+        if (outline) outline.visible = !!turning && inLayer
       }
     }
+    if (!turning) return
 
-    const arcPoints = guidanceArcPoints(move, ARC_RADIUS, ARC_FACE_DISTANCE).map(
-      (p) => new THREE.Vector3(p.x, p.y, p.z),
+    this.returnToGuideView()
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    this.demo = {
+      start: performance.now(),
+      pivot: new THREE.Group(),
+      cubelets: this.cubelets.filter((c) => c.coord[AXIS_INDEX[turning.axis]] === turning.layer),
+    }
+    this.cubeGroup.add(this.demo.pivot)
+    for (const cubelet of this.demo.cubelets) this.demo.pivot.attach(cubelet.mesh)
+  }
+
+  /** Called with 1 and 2 as the demo of a double turn plays, 0 otherwise. */
+  onDemoCount(callback: (count: 0 | 1 | 2) => void): void {
+    this.demoCountCallback = callback
+  }
+
+  private reportDemoCount(count: 0 | 1 | 2): void {
+    if (count === this.demoCount) return
+    this.demoCount = count
+    this.demoCountCallback?.(count)
+  }
+
+  private stopDemo(): void {
+    if (!this.demo) return
+    for (const cubelet of this.demo.cubelets) this.restCubelet(cubelet)
+    this.cubeGroup.remove(this.demo.pivot)
+    this.demo = null
+    this.reportDemoCount(0)
+  }
+
+  private updateDemo(now: number): void {
+    if (!this.demo || !this.cueMove) return
+    const { quarters, count } = demoFrame(this.cueMove, now - this.demo.start)
+    const { axis, angle } = angleForMove(this.cueMove)
+    this.demo.pivot.rotation[axis] = Math.sign(angle) * quarters * (Math.PI / 2)
+    this.reportDemoCount(count)
+  }
+
+  /** Redraws the arrow when the view or canvas shape changed. It is flat on
+   *  the screen, over the cube, so it stays equally thick everywhere. */
+  private updateArrow(): void {
+    if (!this.cueMove) return
+    const view = `${this.yaw}/${this.pitch}/${this.camera.aspect}`
+    if (view === this.arrowView) return
+    this.arrowView = view
+    // Dragged away from the guide view, the arrow would float over the wrong side.
+    this.arrow.visible = (['U', 'F', 'R'] as const).every((face) =>
+      isFaceVisible(face, this.yaw, this.pitch),
     )
-    this.cueArc.geometry.dispose()
-    this.cueArc.geometry = new THREE.BufferGeometry().setFromPoints(arcPoints)
-    this.cueArc.computeLineDistances()
-    this.cueBaseDistances = (
-      this.cueArc.geometry.getAttribute('lineDistance') as THREE.BufferAttribute
-    ).array.slice() as Float32Array
-    this.cueFlowOffset = 0
-    this.cueArc.visible = true
+    this.cubeGroup.updateWorldMatrix(true, false)
+    // Before the first render the camera still counts as being at the origin.
+    this.camera.updateMatrixWorld()
+    const points = arrowPath(this.cueMove).map((p) => {
+      const v = new THREE.Vector3(p.x, p.y, p.z)
+        .applyMatrix4(this.cubeGroup.matrixWorld)
+        .project(this.camera)
+      return { x: v.x * this.camera.aspect, y: v.y }
+    })
+    // Screen size of one cubelet at the cube's center.
+    const unit = 1 / (this.camera.position.z * Math.tan((this.camera.fov * Math.PI) / 360))
+    this.arrow.children.forEach((child, i) => {
+      const mesh = child as THREE.Mesh
+      const layer = ARROW_LAYERS[i]
+      mesh.geometry.dispose()
+      mesh.geometry = buildArrow(points, {
+        lineWidth: layer.lineWidth * unit,
+        headSize: ARROW_HEAD_SIZE * unit,
+        headBorder: layer.headBorder * unit,
+      })
+    })
+    this.arrowCamera.left = -this.camera.aspect
+    this.arrowCamera.right = this.camera.aspect
+    this.arrowCamera.updateProjectionMatrix()
+  }
 
-    const end = arcPoints[arcPoints.length - 1]
-    const beforeEnd = arcPoints[arcPoints.length - 2]
-    const tangent = end.clone().sub(beforeEnd).normalize()
-    this.cueArrowhead.position.copy(end)
-    this.cueArrowhead.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent)
-    this.cueArrowhead.visible = true
+  private returnToGuideView(): void {
+    if (this.yaw === DEFAULT_YAW && this.pitch === DEFAULT_PITCH) return
+    void this.orbitTo(DEFAULT_YAW, DEFAULT_PITCH, ORBIT_DURATION_MS)
+  }
+
+  /** Puts a cubelet back exactly where it rests between moves. */
+  private restCubelet(cubelet: Cubelet): void {
+    this.cubeGroup.attach(cubelet.mesh)
+    const [x, y, z] = cubelet.coord
+    cubelet.mesh.position.set(x * SPACING, y * SPACING, z * SPACING)
+    cubelet.mesh.quaternion.identity()
+    cubelet.mesh.scale.set(1, 1, 1)
+  }
+
+  private setSticker(
+    cubelet: Cubelet,
+    localFace: LocalFace,
+    hex = CUBE_BODY_COLOR,
+    dim = false,
+  ): void {
+    cubelet.colors[localFace] = hex
+    cubelet.materials[LOCAL_FACE_ORDER.indexOf(localFace)].color.set(dim ? dimColor(hex) : hex)
   }
 
   /** Eases the camera view to a new (yaw, pitch), taking the shorter way
-   *  around on yaw. Used by the hidden-face auto-orbit in animateMove. */
+   *  around on yaw. Gives way if the user starts dragging. */
   private orbitTo(targetYaw: number, targetPitch: number, durationMs: number): Promise<void> {
     const startYaw = this.yaw
     const startPitch = this.pitch
@@ -385,15 +443,15 @@ export class CubeRenderer {
     return new Promise((resolve) => {
       const start = performance.now()
       const step = (): void => {
-        if (this.disposed) {
+        if (this.disposed || this.dragging) {
           resolve()
           return
         }
         const elapsed = performance.now() - start
         const t = Math.min(1, durationMs <= 0 ? 1 : elapsed / durationMs)
         const eased = easeInOutQuad(t)
-        this.yaw = startYaw + yawDelta * eased
-        this.pitch = startPitch + pitchDelta * eased
+        this.yaw = t >= 1 ? targetYaw : startYaw + yawDelta * eased
+        this.pitch = t >= 1 ? targetPitch : startPitch + pitchDelta * eased
         this.applyOrientation()
 
         if (t >= 1) {
@@ -430,15 +488,7 @@ export class CubeRenderer {
         pivot.rotation[axis] = angle * eased
 
         if (t >= 1) {
-          for (const cubelet of layerCubelets) {
-            this.cubeGroup.attach(cubelet.mesh)
-            cubelet.mesh.position.set(
-              cubelet.coord[0] * SPACING,
-              cubelet.coord[1] * SPACING,
-              cubelet.coord[2] * SPACING,
-            )
-            cubelet.mesh.quaternion.identity()
-          }
+          for (const cubelet of layerCubelets) this.restCubelet(cubelet)
           this.cubeGroup.remove(pivot)
           this.setState(nextState)
           resolve()
@@ -471,10 +521,11 @@ export class CubeRenderer {
         ;(outline.material as THREE.Material).dispose()
       }
     }
-    this.cueArc.geometry.dispose()
-    ;(this.cueArc.material as THREE.Material).dispose()
-    this.cueArrowhead.geometry.dispose()
-    ;(this.cueArrowhead.material as THREE.Material).dispose()
+    for (const child of this.arrow.children) {
+      const mesh = child as THREE.Mesh
+      mesh.geometry.dispose()
+      ;(mesh.material as THREE.Material).dispose()
+    }
     this.renderer.dispose()
   }
 
@@ -488,7 +539,7 @@ export class CubeRenderer {
     // Sticker colors are filled in by the first setState() call; until then
     // every face (including stickered ones) shows the plastic body color.
     const materials = LOCAL_FACE_ORDER.map(
-      () => new THREE.MeshBasicMaterial({ color: CUBE_BODY_COLOR, transparent: true }),
+      () => new THREE.MeshBasicMaterial({ color: CUBE_BODY_COLOR }),
     )
 
     const geometry = new THREE.BoxGeometry(CUBELET_SIZE, CUBELET_SIZE, CUBELET_SIZE)
@@ -516,7 +567,7 @@ export class CubeRenderer {
       flagOutlines[localFace] = flagOutline
     }
 
-    return { mesh, materials, stickers, outlines, flagOutlines, coord }
+    return { mesh, materials, stickers, colors: {}, outlines, flagOutlines, coord }
   }
 
   /** Reverse index from (face,index) to where it lives in the mesh graph —
@@ -531,7 +582,6 @@ export class CubeRenderer {
         locations.set(stickerKey(sticker.face, sticker.index), {
           cubelet,
           localFace,
-          materialIndex: LOCAL_FACE_ORDER.indexOf(localFace),
         })
       }
     }
@@ -571,6 +621,11 @@ export class CubeRenderer {
   }
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    if (this.dragging && this.cueMove) {
+      // Peeking is fine, but the instructions assume the guide view.
+      this.dragging = false
+      this.returnToGuideView()
+    }
     this.dragging = false
     const start = this.pointerDownAt
     this.pointerDownAt = null
@@ -582,24 +637,14 @@ export class CubeRenderer {
   }
 
   private readonly renderFrame = (): void => {
-    const now = performance.now()
-    const deltaMs = now - this.lastFrameTime
-    this.lastFrameTime = now
-
-    if (this.cueArc.visible && this.cueBaseDistances) {
-      const material = this.cueArc.material as THREE.LineDashedMaterial
-      const period = material.dashSize + material.gapSize
-      const DASH_FLOW_SPEED = 0.0015
-      this.cueFlowOffset = (this.cueFlowOffset - deltaMs * DASH_FLOW_SPEED) % period
-
-      const attribute = this.cueArc.geometry.getAttribute('lineDistance') as THREE.BufferAttribute
-      for (let i = 0; i < this.cueBaseDistances.length; i++) {
-        attribute.array[i] = this.cueBaseDistances[i] + this.cueFlowOffset
-      }
-      attribute.needsUpdate = true
-    }
-
+    this.updateDemo(performance.now())
+    this.updateArrow()
+    this.renderer.autoClear = true
     this.renderer.render(this.scene, this.camera)
+    if (this.arrow.visible) {
+      this.renderer.autoClear = false
+      this.renderer.render(this.arrowScene, this.arrowCamera)
+    }
     this.animationFrame = requestAnimationFrame(this.renderFrame)
   }
 }

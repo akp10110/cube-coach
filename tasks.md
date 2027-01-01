@@ -453,6 +453,11 @@ export function isSolved(s: FaceletString): boolean;
 - **Turned sides (`src/core/turnedSides.ts`):** tries all 4^6 ways the sides could have been held. Exactly one possible cube: apply it and say which sides were turned. Several: name the sides to rescan, never guess.
 - **One problem at a time (`findReviewProblem`):** one sentence, one outlined piece. When too many pieces are wrong for a few misreads, no outlines and no sticker questions, only which sides to rescan.
 
+#### ☑ PR-34 `[O]` Move arrow you can always see
+- **Why:** on a real solve the one-pixel arrow was hard to see, and missing on bottom, left and back turns (11 of 22 moves).
+- Big solid arrow on the visible part of the moving row (`arrowPath`), a still cube, and a slow repeating demo (`demoFrame`) that counts 1, 2 on double turns. No demo with reduced motion.
+- **Later:** a slimmer arrow was discussed and parked.
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)
@@ -501,6 +506,6 @@ Principle: **a dark, quiet stage — the cube is the only colorful thing on scre
 4. Microcopy is encouraging and never blames the user. Drift recovery language: "Looks like the cube took a different path — no problem, here's the way from where you are." No error styling for drift; it is a normal, supported flow.
 5. Layout: desktop = cube stage left, control panel right; mobile = cube top, controls bottom sheet-style. Scan screen: instruction above camera, 3×3 guide centered, mini unfolded-cube progress + capture control below.
 6. **Natural cube view (PR-06):** the solve view always shows one solid cube in three-quarter view — exactly three faces visible (Up + Front + Right by default), all faces sharing edges, matching how a person actually holds a cube. Never an exploded, detached, or unfolded rendering in any solve/playback view. The flat unfolded layout is reserved strictly for the manual editor (PR-10) and scan progress mini-map (PR-14).
-7. **Hidden-face moves (PR-07/PR-08):** when the next move is on a face not currently visible (e.g. B, D, or L from the default angle), the camera smoothly auto-orbits (~400ms) to bring that face into view BEFORE the turn animates, then eases back after. The user must never be asked to perform a move they cannot see happening.
-8. **Move guidance stack (LOCKED, per PR-08/PR-23):** dim everything static → violet band around the ENTIRE moving slab (face + adjacent strips) → in-plane arrow whose sweep honestly matches the turn amount (90°/180°) → ghost preview of the actual motion on loop → color-anchored copy ("Turn the ⬤ red side"; centers never move, so center colors are permanent names) → notation as a small optional chip. Each layer must work alone; never add hand illustrations, voice prompts, or longer explanations — simplicity here comes from removing, not adding.
+7. **The cube never swings round (amended 2027-01-01, PR-34).** White stays on top and green in front for the whole solve. Moves on the hidden sides (B, D, L) are explained on the part of the moving row that can be seen. _Was: auto-orbit to the hidden side, which only happened after "I did it" and left half of all moves with no visible arrow._
+8. **Move guidance stack (amended 2027-01-01 with the delivery manager, after testing on a real cube):** dim everything static → violet outline around the moving row → one big arrow along it, with dark and white edges → the row slowly repeats the turn → plain words from the user's point of view. Double turns are shown as two turns with a teal ×2. Each layer must work alone; no hand illustrations or voice prompts.
 9. **Follow mode is the default** everywhere a solution plays. The app never advances a move without "I did it" in follow mode; autoplay exists only as explicit watch mode. Target comprehension level: a 7-year-old following along with a real cube.
