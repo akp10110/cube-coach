@@ -63,10 +63,6 @@ export class Animator {
   private playing = false
   private animating = false
   private speed = 1
-  /** Disabled while fast-forwarding a scramble (PR-08): the hidden-face
-   *  auto-orbit is meant to guide the user through a solve, not to
-   *  choreograph the camera during a rapid, no-action-required shuffle. */
-  private autoOrbit = true
   /** Set by `stop()` when a move is mid-tween, so the in-flight `playMove`
    *  truncates the queue itself once it finishes instead of clobbering the
    *  truncation done by `stop()` with its stale pre-await queue snapshot. */
@@ -114,10 +110,6 @@ export class Animator {
     this.speed = multiplier
   }
 
-  setAutoOrbit(enabled: boolean): void {
-    this.autoOrbit = enabled
-  }
-
   play(): void {
     if (this.playing) return
     this.playing = true
@@ -162,9 +154,7 @@ export class Animator {
   private async playMove({ move, state }: { move: Move; state: QueueState }): Promise<void> {
     this.animating = true
     const nextState = applyMove(this.currentState, move)
-    await this.renderer.animateMove(move, nextState, BASE_DURATION_MS / this.speed, {
-      autoOrbit: this.autoOrbit,
-    })
+    await this.renderer.animateMove(move, nextState, BASE_DURATION_MS / this.speed)
     this.currentState = nextState
     this.queue = this.pendingClear ? clearPendingMoves(state) : state
     this.pendingClear = false

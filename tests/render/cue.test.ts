@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Vector3 } from 'three'
-import { angleForMove, guidanceArcPoints, MOVE_AXIS } from '../../src/render/cue'
+import { angleForMove, arrowPath, demoFrame } from '../../src/render/cue'
 import type { Move } from '../../src/core/types'
 
 const AXIS_VECTOR = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), z: new Vector3(0, 0, 1) }
@@ -27,47 +27,46 @@ describe('angleForMove', () => {
   })
 })
 
-describe('guidanceArcPoints', () => {
-  it('lies entirely in the turning face plane, at faceDistance along its axis', () => {
-    for (const move of ['U', "R'", 'F2', "D'"] as Move[]) {
-      const { axis, layer } = MOVE_AXIS[move[0] as keyof typeof MOVE_AXIS]
-      const faceDistance = 1.5
-      const points = guidanceArcPoints(move, 1, faceDistance)
-      const axisVector = AXIS_VECTOR[axis]
-      for (const p of points) {
-        const v = new Vector3(p.x, p.y, p.z)
-        expect(v.dot(axisVector)).toBeCloseTo(layer * faceDistance, 5)
-      }
+const MOVES = ['U', 'D', 'L', 'R', 'F', 'B'].flatMap((f) => [f, `${f}'`, `${f}2`]) as Move[]
+
+describe('arrowPath', () => {
+  it.each(MOVES)('%s: points the way the row really turns', (move) => {
+    const { axis, angle } = angleForMove(move)
+    const spin = AXIS_VECTOR[axis].clone().multiplyScalar(Math.sign(angle))
+    const points = arrowPath(move).map((p) => new Vector3(p.x, p.y, p.z))
+    for (let i = 1; i < points.length; i++) {
+      const middle = points[i]
+        .clone()
+        .add(points[i - 1])
+        .multiplyScalar(0.5)
+      const step = points[i].clone().sub(points[i - 1])
+      expect(step.dot(spin.clone().cross(middle))).toBeGreaterThan(0)
     }
   })
 
-  it('sweeps an angle whose magnitude matches the turn amount', () => {
-    const radius = 1
-    const faceDistance = 1.5
+  it.each(MOVES)('%s: runs along the moving row, on sides that can be seen', (move) => {
+    const { axis, layer } = angleForMove(move)
+    for (const p of arrowPath(move)) {
+      expect(Math.abs(p[axis] * layer - 1)).toBeLessThan(0.6)
+      // On top, in front or on the right: what the guide view shows.
+      expect(Math.max(p.x, p.y, p.z)).toBeGreaterThan(1.5)
+    }
+  })
+})
 
-    const quarter = guidanceArcPoints('U', radius, faceDistance, 2)
-    const start = new Vector3(quarter[0].x, quarter[0].y, quarter[0].z)
-    const end = new Vector3(quarter[2].x, quarter[2].y, quarter[2].z)
-    const center = new Vector3(0, faceDistance, 0)
-    const angleBetween = start.clone().sub(center).angleTo(end.clone().sub(center))
-    expect(angleBetween).toBeCloseTo(Math.PI / 2, 5)
-
-    const double = guidanceArcPoints('U2', radius, faceDistance, 2)
-    const dStart = new Vector3(double[0].x, double[0].y, double[0].z)
-    const dEnd = new Vector3(double[2].x, double[2].y, double[2].z)
-    const dAngle = dStart.clone().sub(center).angleTo(dEnd.clone().sub(center))
-    expect(dAngle).toBeCloseTo(Math.PI, 5)
+describe('demoFrame', () => {
+  it('turns once for a single move, and never counts', () => {
+    expect(demoFrame('R', 0)).toEqual({ quarters: 0, count: 0 })
+    expect(demoFrame("R'", 2200)).toEqual({ quarters: 1, count: 0 })
   })
 
-  it('R and R-prime sweep in opposite directions', () => {
-    const r = guidanceArcPoints('R', 1, 1.5, 4)
-    const rPrime = guidanceArcPoints("R'", 1, 1.5, 4)
-    // Same endpoints set, traversed in reverse order.
-    expect(r[0]).toEqual(rPrime[rPrime.length - 1])
-    expect(r[r.length - 1]).toEqual(rPrime[0])
+  it('shows a double as two turns with a pause, counting 1 then 2', () => {
+    expect(demoFrame('U2', 500)).toEqual({ quarters: 0, count: 0 })
+    expect(demoFrame('U2', 2300)).toEqual({ quarters: 1, count: 1 })
+    expect(demoFrame('U2', 4000)).toEqual({ quarters: 2, count: 2 })
   })
 
-  it('returns segments + 1 points', () => {
-    expect(guidanceArcPoints('U', 1, 1.5, 10)).toHaveLength(11)
+  it('repeats', () => {
+    expect(demoFrame('U2', 5300 + 2300)).toEqual(demoFrame('U2', 2300))
   })
 })

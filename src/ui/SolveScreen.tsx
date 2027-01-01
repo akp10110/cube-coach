@@ -20,6 +20,7 @@ export interface SolveScreenProps {
 export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScreenProps) {
   const {
     attachCanvas,
+    demoCount,
     solverReady,
     isScrambling,
     isSolving,
@@ -70,7 +71,14 @@ export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScr
 
       <div className="solve-body">
         <div className="cube-stage">
-          <canvas ref={attachCanvas} />
+          <div className="cube-picture">
+            <canvas ref={attachCanvas} />
+            {currentMove?.endsWith('2') && (
+              <span className="turn-count" aria-hidden="true">
+                {demoCount || '×2'}
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="control-panel">

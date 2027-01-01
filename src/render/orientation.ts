@@ -43,9 +43,10 @@ export function visibleFaces(yaw: number, pitch: number): Set<Face> {
   return faces
 }
 
-/** The default three-quarter view (section 9 rule 6): Up + Front + Right. */
-export const DEFAULT_YAW = -0.5
-export const DEFAULT_PITCH = 0.45
+/** The default three-quarter view (section 9 rule 6): Up + Front + Right,
+ *  tilted enough that the back row shows as a clear strip on top. */
+export const DEFAULT_YAW = -0.52
+export const DEFAULT_PITCH = 0.62
 
 /** Four yaw presets 90 deg apart, each pairing two side faces into view
  *  alongside U or D depending on pitch sign — 8 "corner" orientations total,

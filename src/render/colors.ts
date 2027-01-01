@@ -33,9 +33,24 @@ export const CUBE_BODY_COLOR = '#0A0A0A'
  *  color, so a rotation cue can never be mistaken for cube state. */
 export const ACCENT_COLOR = '#8B7CF6'
 
-/** Opacity non-moving stickers dim to while a move cue is shown (section 9,
- *  rule under "Follow mode"). */
-export const CUE_DIM_OPACITY = 0.22
+/** Page background, also behind the cube. */
+export const STAGE_COLOR = '#14161B'
+
+/** How far stickers that don't move fade into the background while a move
+ *  is explained (section 9 rule 8). A mix, not transparency: see-through
+ *  stickers showed the inside of the cube. */
+const CUE_DIM = 0.67
+
+export function dimColor(hex: string): string {
+  const channel = (color: string, i: number) => parseInt(color.slice(1 + i * 2, 3 + i * 2), 16)
+  return (
+    '#' +
+    [0, 1, 2]
+      .map((i) => Math.round(channel(hex, i) * (1 - CUE_DIM) + channel(STAGE_COLOR, i) * CUE_DIM))
+      .map((value) => value.toString(16).padStart(2, '0'))
+      .join('')
+  )
+}
 
 /** Amber outline color for a low-confidence scan sticker (section 9 rule 1's
  *  sole exception to "never use a sticker color for UI meaning") — matches
