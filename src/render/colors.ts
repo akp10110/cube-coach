@@ -57,3 +57,8 @@ export function dimColor(hex: string): string {
  *  the 2D editor's `.sticker-unsure`/`.sticker-box.is-unsure` amber
  *  exactly, so the 3D scan preview (PR: live 3D cube scan) agrees with it. */
 export const LOW_CONFIDENCE_COLOR = '#ef9f27'
+
+/** Stands in for a sticker's letter in a lesson picture: "ignore this one".
+ *  Turns move it around like any other sticker. */
+export const UNIMPORTANT = '.'
+export const UNIMPORTANT_COLOR = '#4A4F59'

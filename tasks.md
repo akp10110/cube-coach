@@ -475,6 +475,15 @@ export function isSolved(s: FaceletString): boolean;
 - `HomeScreen`: one big "Scan my cube", "Enter colors by hand", three picture steps, and a practice cube in place of Scramble.
 - The picture is still and labeled; "Show me the turn" plays the move once and fades back.
 
+### Phase 10 — Learning to solve it (reshapes Phase 6's UI)
+
+Lessons for a complete beginner, agreed from a clickable mockup. Changes to the original Phase 6 plan: step 1 starts with a daisy, and the cube is turned over once, before the daisy, so yellow is on top for every step. Steps not built yet show as "Coming soon".
+
+#### ☑ PR-38 `[S]` Learning path and "Meet your cube"
+- `LearnPath` lists the seven steps. Five tiny lessons: middles never move, edges, corners, how to hold it, three turns.
+- `LessonCube` is the app's 3D cube with gray stickers (`UNIMPORTANT`) and marks placed by `stickerOnScreen`.
+- **Out of scope:** saving progress between visits (D8).
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)

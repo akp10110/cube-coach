@@ -9,12 +9,14 @@ import { CAPTURE_ORDER } from './ui/scanInstructions'
 import type { ReviewPhoto } from './ui/EditScreen'
 import { EditScreen } from './ui/EditScreen'
 import { HomeScreen } from './ui/HomeScreen'
+import { LearnPath } from './ui/learn/LearnPath'
+import { MeetYourCube } from './ui/learn/MeetYourCube'
 import { ScanScreen } from './ui/ScanScreen'
 import { SolveScreen } from './ui/SolveScreen'
 import { reviewToFaces } from './ui/reviewFaces'
 import { useScanSession } from './ui/useScanSession'
 
-type Screen = 'home' | 'solve' | 'edit' | 'scan' | 'review'
+type Screen = 'home' | 'solve' | 'edit' | 'scan' | 'review' | 'learn' | 'meet'
 
 /** Resumes wherever a persisted scan left off (PR-15): mid-scan faces send
  *  the user back to scanning the rest; a full 6-face session goes straight
@@ -32,6 +34,7 @@ function App() {
   // without them after a reload.
   const [photos, setPhotos] = useState<Partial<Record<Face, ReviewPhoto>>>({})
   const [solveState, setSolveState] = useState<FaceletString>(SOLVED)
+  const [hasMetCube, setHasMetCube] = useState(false)
 
   if (screen === 'scan') {
     const remaining = CAPTURE_ORDER.filter((face) => !scanSession.session.faces[face])
@@ -93,6 +96,28 @@ function App() {
     )
   }
 
+  if (screen === 'learn') {
+    return (
+      <LearnPath
+        hasMetCube={hasMetCube}
+        onMeetCube={() => setScreen('meet')}
+        onHome={() => setScreen('home')}
+      />
+    )
+  }
+
+  if (screen === 'meet') {
+    return (
+      <MeetYourCube
+        onFinish={() => {
+          setHasMetCube(true)
+          setScreen('learn')
+        }}
+        onLeave={() => setScreen('learn')}
+      />
+    )
+  }
+
   if (screen === 'home') {
     return (
       <HomeScreen
@@ -102,6 +127,7 @@ function App() {
           setSolveState(applyMoves(SOLVED, randomScramble()))
           setScreen('solve')
         }}
+        onLearn={() => setScreen('learn')}
       />
     )
   }
