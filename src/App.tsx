@@ -1,24 +1,27 @@
 import { useState } from 'react'
 import type { Face, FaceletString, FaceScan, ScanSession } from './core/types'
 import { SOLVED } from './core/types'
+import { applyMoves } from './core/moves'
+import { randomScramble } from './core/scramble'
 import { FACE_ORDER, facesToFaceletString, lowConfidencePositions } from './core/facelets'
 import { LOW_CONFIDENCE_THRESHOLD } from './scan/colorDetect'
 import { CAPTURE_ORDER } from './ui/scanInstructions'
 import type { ReviewPhoto } from './ui/EditScreen'
 import { EditScreen } from './ui/EditScreen'
+import { HomeScreen } from './ui/HomeScreen'
 import { ScanScreen } from './ui/ScanScreen'
 import { SolveScreen } from './ui/SolveScreen'
 import { reviewToFaces } from './ui/reviewFaces'
 import { useScanSession } from './ui/useScanSession'
 
-type Screen = 'solve' | 'edit' | 'scan' | 'review'
+type Screen = 'home' | 'solve' | 'edit' | 'scan' | 'review'
 
 /** Resumes wherever a persisted scan left off (PR-15): mid-scan faces send
  *  the user back to scanning the rest; a full 6-face session goes straight
  *  to review. */
 function initialScreen(session: ScanSession): Screen {
   const done = FACE_ORDER.filter((face) => session.faces[face]).length
-  if (done === 0) return 'solve'
+  if (done === 0) return 'home'
   return done < 6 ? 'scan' : 'review'
 }
 
@@ -90,11 +93,24 @@ function App() {
     )
   }
 
+  if (screen === 'home') {
+    return (
+      <HomeScreen
+        onScanCube={() => setScreen('scan')}
+        onEditColors={() => setScreen('edit')}
+        onPractice={() => {
+          setSolveState(applyMoves(SOLVED, randomScramble()))
+          setScreen('solve')
+        }}
+      />
+    )
+  }
+
   return (
     <SolveScreen
       initialState={solveState}
-      onEditColors={() => setScreen('edit')}
       onScanCube={() => setScreen('scan')}
+      onHome={() => setScreen('home')}
     />
   )
 }

@@ -11,6 +11,7 @@ import {
 } from './colors'
 import { buildArrow } from './arrowGeometry'
 import { AXIS_INDEX, angleForMove, arrowPath, demoFrame } from './cue'
+import type { DemoFrame } from './cue'
 import {
   angleDelta,
   DEFAULT_PITCH,
@@ -57,6 +58,10 @@ const ARROW_LAYERS = [
 /** Below this screen-pixel movement between pointerdown and pointerup, a
  *  gesture counts as a tap (sticker pick) rather than a drag-rotate. */
 const TAP_MOVE_THRESHOLD_PX = 6
+
+/** What the demo is showing right now. */
+export type DemoStep = Pick<DemoFrame, 'phase' | 'count'>
+export const DEMO_AT_REST: DemoStep = { phase: 'before', count: 0 }
 
 interface Cubelet {
   mesh: THREE.Mesh
@@ -160,8 +165,8 @@ export class CubeRenderer {
   /** View the arrow was last drawn for. */
   private arrowView = ''
   private demo: { start: number; pivot: THREE.Group; cubelets: readonly Cubelet[] } | null = null
-  private demoCount: 0 | 1 | 2 = 0
-  private demoCountCallback: ((count: 0 | 1 | 2) => void) | null = null
+  private demoStep: DemoStep = DEMO_AT_REST
+  private demoStepCallback: ((step: DemoStep) => void) | null = null
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
@@ -314,8 +319,8 @@ export class CubeRenderer {
   /**
    * Shows (or clears, when `move` is null) the guidance for an upcoming
    * move: the moving row keeps its colors and outline, the rest dims, a big
-   * arrow runs along the part of the row that can be seen, and the row
-   * itself slowly repeats the turn.
+   * arrow runs along the part of the row that can be seen. Nothing moves
+   * until `playDemo`.
    */
   setCue(move: Move | null): void {
     this.stopDemo()
@@ -334,25 +339,31 @@ export class CubeRenderer {
     if (!turning) return
 
     this.returnToGuideView()
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  }
+
+  /** Shows the cued move once. Only ever on request: the still picture is
+   *  what the user compares with their own cube. */
+  playDemo(): void {
+    if (!this.cueMove || this.demo) return
+    const { axis, layer } = angleForMove(this.cueMove)
     this.demo = {
       start: performance.now(),
       pivot: new THREE.Group(),
-      cubelets: this.cubelets.filter((c) => c.coord[AXIS_INDEX[turning.axis]] === turning.layer),
+      cubelets: this.cubelets.filter((c) => c.coord[AXIS_INDEX[axis]] === layer),
     }
     this.cubeGroup.add(this.demo.pivot)
     for (const cubelet of this.demo.cubelets) this.demo.pivot.attach(cubelet.mesh)
   }
 
-  /** Called with 1 and 2 as the demo of a double turn plays, 0 otherwise. */
-  onDemoCount(callback: (count: 0 | 1 | 2) => void): void {
-    this.demoCountCallback = callback
+  /** Called whenever the demo enters a new phase or starts its next turn. */
+  onDemoStep(callback: (step: DemoStep) => void): void {
+    this.demoStepCallback = callback
   }
 
-  private reportDemoCount(count: 0 | 1 | 2): void {
-    if (count === this.demoCount) return
-    this.demoCount = count
-    this.demoCountCallback?.(count)
+  private reportDemoStep(step: DemoStep): void {
+    if (step.phase === this.demoStep.phase && step.count === this.demoStep.count) return
+    this.demoStep = step
+    this.demoStepCallback?.(step)
   }
 
   private stopDemo(): void {
@@ -360,15 +371,21 @@ export class CubeRenderer {
     for (const cubelet of this.demo.cubelets) this.restCubelet(cubelet)
     this.cubeGroup.remove(this.demo.pivot)
     this.demo = null
-    this.reportDemoCount(0)
+    this.canvas.style.opacity = ''
+    this.reportDemoStep(DEMO_AT_REST)
   }
 
   private updateDemo(now: number): void {
     if (!this.demo || !this.cueMove) return
-    const { quarters, count } = demoFrame(this.cueMove, now - this.demo.start)
+    const { quarters, count, phase, opacity, done } = demoFrame(this.cueMove, now - this.demo.start)
+    if (done) {
+      this.stopDemo()
+      return
+    }
     const { axis, angle } = angleForMove(this.cueMove)
     this.demo.pivot.rotation[axis] = Math.sign(angle) * quarters * (Math.PI / 2)
-    this.reportDemoCount(count)
+    this.canvas.style.opacity = String(opacity)
+    this.reportDemoStep({ phase, count })
   }
 
   /** Redraws the arrow when the view or canvas shape changed. It is flat on
@@ -641,7 +658,8 @@ export class CubeRenderer {
     this.updateArrow()
     this.renderer.autoClear = true
     this.renderer.render(this.scene, this.camera)
-    if (this.arrow.visible) {
+    // Once turned, the arrow would read as "turn it again".
+    if (this.arrow.visible && this.demoStep.phase !== 'after') {
       this.renderer.autoClear = false
       this.renderer.render(this.arrowScene, this.arrowCamera)
     }

@@ -1,21 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FaceletString, Move } from '../core/types'
 import { SOLVED } from '../core/types'
-import { randomScramble } from '../core/scramble'
 import { KociembaSolver } from '../core/solvers/kociemba'
 import { isSolved as isCubeStateSolved } from '../core/validate'
 import { Animator } from '../render/animator'
-import { CubeRenderer } from '../render/CubeRenderer'
+import { CubeRenderer, DEMO_AT_REST } from '../render/CubeRenderer'
+import type { DemoStep } from '../render/CubeRenderer'
 
-/** Quarter-turn tween duration Animator uses at 1x speed (render/animator.ts). */
-const BASE_DURATION_MS = 300
-/** Per-move duration during the fast scramble demo (PR-08: "80ms/move"). */
-const SCRAMBLE_MOVE_MS = 80
+/** Slow enough to see the picture catch up after "Done, next move". */
+const FOLLOW_SPEED = 0.6
 
 export interface SolveSessionApi {
   attachCanvas: (canvas: HTMLCanvasElement | null) => void
   solverReady: boolean
-  isScrambling: boolean
   isSolving: boolean
   solveError: string | null
   solverMoveCount: number | null
@@ -24,28 +21,26 @@ export interface SolveSessionApi {
   cursorInSolution: number
   currentMove: Move | null
   isSolved: boolean
-  /** Which turn of a double the picture is showing, 0 when neither. */
-  demoCount: 0 | 1 | 2
-  canScramble: boolean
+  /** The cube was solved from the start, so there is nothing to do. */
+  alreadySolved: boolean
+  /** What the picture is showing: the cube now, or the turn being demoed. */
+  demoStep: DemoStep
   canSolve: boolean
-  onScramble: () => void
   onSolve: () => void
   /** The user made the current move on their cube: show the next one. */
   onDone: () => void
+  /** Shows the current turn on the picture, once. */
+  onShowTurn: () => void
   onGoBack: () => void
 }
 
 /**
  * Wires the pure engine (PR-01..05) to the 3D renderer + animator (PR-06/07)
  * behind one React hook, per PR-08. A single Animator/CubeRenderer pair lives
- * for the app's session: Scramble and Solve both just enqueue more moves
- * onto it (Animator's queue is designed to grow after playback starts), and
- * `solutionStartCursor` marks where the solve's moves begin in that queue so
- * progress/chips/the move-guidance cue only ever reflect the solve, not the
- * scramble shuffle that preceded it.
+ * as long as the screen does, and `solutionStartCursor` marks where the
+ * solution begins in the animator's queue.
  *
- * `initialState` (PR-10) lets the manual editor hand off a validated cube
- * straight into this screen instead of always starting from SOLVED.
+ * `initialState` is the validated cube to solve.
  */
 export function useSolveSession(initialState: FaceletString = SOLVED): SolveSessionApi {
   const animatorRef = useRef<Animator | null>(null)
@@ -55,7 +50,6 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
   const solutionMovesRef = useRef<readonly Move[]>([])
 
   const [solverReady, setSolverReady] = useState(false)
-  const [isScrambling, setIsScrambling] = useState(false)
   const [isSolving, setIsSolving] = useState(false)
   const [solveError, setSolveError] = useState<string | null>(null)
   const [solutionMoves, setSolutionMoves] = useState<readonly Move[]>([])
@@ -65,7 +59,8 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
   // Gates the celebration: without it, a fresh page load (solved, but the
   // user hasn't touched anything) would celebrate before they've done a thing.
   const [hasInteracted, setHasInteracted] = useState(false)
-  const [demoCount, setDemoCount] = useState<0 | 1 | 2>(0)
+  const [demoStep, setDemoStep] = useState<DemoStep>(DEMO_AT_REST)
+
   const updateCueForIndex = useCallback((index: number) => {
     rendererRef.current?.setCue(solutionMovesRef.current[index] ?? null)
   }, [])
@@ -80,7 +75,8 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
       const renderer = new CubeRenderer(canvas)
       const animator = new Animator(renderer, initialState)
       rendererRef.current = renderer
-      renderer.onDemoCount(setDemoCount)
+      renderer.onDemoStep(setDemoStep)
+      animator.setSpeed(FOLLOW_SPEED)
       animatorRef.current = animator
 
       animator.onMoveComplete((_move, cursor) => {
@@ -92,13 +88,6 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
         const index = cursor - start
         setCursorInSolution(index)
         updateCueForIndex(index)
-      })
-      animator.onQueueEmpty(() => {
-        if (solutionStartCursorRef.current === null) {
-          // A scramble batch just finished, not a solve.
-          setIsScrambling(false)
-          animator.setSpeed(1)
-        }
       })
     },
     [initialState, updateCueForIndex],
@@ -123,29 +112,10 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
     }
   }, [])
 
-  const onScramble = useCallback(() => {
-    const animator = animatorRef.current
-    if (!animator || isScrambling || isSolving) return
-
-    setSolveError(null)
-    setIsScrambling(true)
-    // Scrambling must replace any unfinished solution, not follow it (PR-09).
-    animator.stop()
-    solutionStartCursorRef.current = null
-    solutionMovesRef.current = []
-    setSolutionMoves([])
-    setCursorInSolution(-1)
-    rendererRef.current?.setCue(null)
-
-    animator.setSpeed(BASE_DURATION_MS / SCRAMBLE_MOVE_MS)
-    animator.enqueue(randomScramble())
-    animator.play()
-  }, [isScrambling, isSolving])
-
   const onSolve = useCallback(() => {
     const animator = animatorRef.current
     const solver = solverRef.current
-    if (!animator || !solver || isScrambling || isSolving || !solverReady) return
+    if (!animator || !solver || isSolving || !solverReady) return
 
     setIsSolving(true)
     setSolveError(null)
@@ -163,11 +133,13 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
         setSolveError(err instanceof Error ? err.message : 'Could not solve this cube.')
       })
       .finally(() => setIsSolving(false))
-  }, [isScrambling, isSolving, solverReady, updateCueForIndex])
+  }, [isSolving, solverReady, updateCueForIndex])
 
   const onDone = useCallback(() => {
     void animatorRef.current?.stepForward()
   }, [])
+
+  const onShowTurn = useCallback(() => rendererRef.current?.playDemo(), [])
 
   const onGoBack = useCallback(() => {
     void animatorRef.current?.stepBack()
@@ -202,9 +174,9 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
 
   return {
     attachCanvas,
-    demoCount,
+    demoStep,
+    alreadySolved: isCubeSolved && !hasInteracted,
     solverReady,
-    isScrambling,
     isSolving,
     solveError,
     solverMoveCount: solutionMoves.length > 0 ? solutionMoves.length : null,
@@ -212,11 +184,10 @@ export function useSolveSession(initialState: FaceletString = SOLVED): SolveSess
     cursorInSolution,
     currentMove,
     isSolved,
-    canScramble: !isScrambling && !isSolving,
-    canSolve: solverReady && !isScrambling && !isSolving && !isCubeSolved,
-    onScramble,
+    canSolve: solverReady && !isSolving && !isCubeSolved,
     onSolve,
     onDone,
+    onShowTurn,
     onGoBack,
   }
 }

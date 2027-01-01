@@ -470,6 +470,11 @@ export function isSolved(s: FaceletString): boolean;
 - Every side, the last one and single rescans included, stays on screen until the user moves on.
 - **Left out:** hiding the live colors until a cube is in view. The test cube has white plastic, so white stickers show no lines to detect, and a pale wall looks the same.
 
+#### ☑ PR-37 `[S]` Start page and a cube that stays still
+- **Why:** the first page led with a dead Solve button and small scan links, and the looping demo hid what the cube looks like now.
+- `HomeScreen`: one big "Scan my cube", "Enter colors by hand", three picture steps, and a practice cube in place of Scramble.
+- The picture is still and labeled; "Show me the turn" plays the move once and fades back.
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)
@@ -519,5 +524,5 @@ Principle: **a dark, quiet stage — the cube is the only colorful thing on scre
 5. Layout: desktop = cube stage left, control panel right; mobile = cube top, controls bottom sheet-style. Scan screen: instruction above camera, 3×3 guide centered, mini unfolded-cube progress + capture control below.
 6. **Natural cube view (PR-06):** the solve view always shows one solid cube in three-quarter view — exactly three faces visible (Up + Front + Right by default), all faces sharing edges, matching how a person actually holds a cube. Never an exploded, detached, or unfolded rendering in any solve/playback view. The flat unfolded layout is reserved strictly for the manual editor (PR-10) and scan progress mini-map (PR-14).
 7. **The cube never swings round (amended 2027-01-01, PR-34).** White stays on top and green in front for the whole solve. Moves on the hidden sides (B, D, L) are explained on the part of the moving row that can be seen. _Was: auto-orbit to the hidden side, which only happened after "I did it" and left half of all moves with no visible arrow._
-8. **Move guidance stack (amended 2027-01-01 with the delivery manager, after testing on a real cube):** dim everything static → violet outline around the moving row → one big arrow along it, with dark and white edges → the row slowly repeats the turn → plain words from the user's point of view. Double turns are shown as two turns with a teal ×2. Each layer must work alone; no hand illustrations or voice prompts.
-9. **The user sets the pace** everywhere a solution plays. The app never moves on without "Done, next move"; the repeating demo replaces the old watch mode (amended 2027-01-01, PR-35). Target comprehension level: a 7-year-old following along with a real cube.
+8. **Move guidance stack (amended 2027-01-01 with the delivery manager, after testing on a real cube):** dim everything static → violet outline around the moving row → one big arrow along it, with dark and white edges → the row shows the turn once, only when asked → plain words from the user's point of view. The still picture is the user's cube right now, to compare with (amended again the same day, PR-37: a looping demo left no steady picture). Double turns are shown as two turns with a teal ×2. Each layer must work alone; no hand illustrations or voice prompts.
+9. **The user sets the pace** everywhere a solution plays. The app never moves on without "Done, next move"; "Show me the turn" replaces the old watch mode (amended 2027-01-01, PR-35). Target comprehension level: a 7-year-old following along with a real cube.

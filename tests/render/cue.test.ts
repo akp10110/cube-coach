@@ -55,18 +55,23 @@ describe('arrowPath', () => {
 })
 
 describe('demoFrame', () => {
-  it('turns once for a single move, and never counts', () => {
-    expect(demoFrame('R', 0)).toEqual({ quarters: 0, count: 0 })
-    expect(demoFrame("R'", 2200)).toEqual({ quarters: 1, count: 0 })
+  it('turns once, holds, fades back to the start and ends', () => {
+    expect(demoFrame("R'", 0)).toMatchObject({ quarters: 0, count: 0, phase: 'turning' })
+    expect(demoFrame("R'", 1200)).toMatchObject({ quarters: 1, phase: 'after', opacity: 1 })
+    expect(demoFrame("R'", 2900)).toMatchObject({ quarters: 0, phase: 'before', done: false })
+    expect(demoFrame("R'", 3100)).toMatchObject({ quarters: 0, opacity: 1, done: true })
+    expect(demoFrame("R'", 60_000).done).toBe(true)
+  })
+
+  it('is invisible at the moment it jumps back, so that never looks like a turn', () => {
+    expect(demoFrame('R', 2799).quarters).toBe(1)
+    expect(demoFrame('R', 2799).opacity).toBeLessThan(0.01)
+    expect(demoFrame('R', 2801).quarters).toBe(0)
+    expect(demoFrame('R', 2801).opacity).toBeLessThan(0.01)
   })
 
   it('shows a double as two turns with a pause, counting 1 then 2', () => {
-    expect(demoFrame('U2', 500)).toEqual({ quarters: 0, count: 0 })
-    expect(demoFrame('U2', 2300)).toEqual({ quarters: 1, count: 1 })
-    expect(demoFrame('U2', 4000)).toEqual({ quarters: 2, count: 2 })
-  })
-
-  it('repeats', () => {
-    expect(demoFrame('U2', 5300 + 2300)).toEqual(demoFrame('U2', 2300))
+    expect(demoFrame('U2', 1300)).toMatchObject({ quarters: 1, count: 1, phase: 'turning' })
+    expect(demoFrame('U2', 2700)).toMatchObject({ quarters: 2, count: 2, phase: 'after' })
   })
 })
