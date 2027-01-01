@@ -458,6 +458,12 @@ export function isSolved(s: FaceletString): boolean;
 - Big solid arrow on the visible part of the moving row (`arrowPath`), a still cube, and a slow repeating demo (`demoFrame`) that counts 1, 2 on double turns. No demo with reduced motion.
 - **Later:** a slimmer arrow was discussed and parked.
 
+#### ☑ PR-35 `[S]` Solve screen in plain words
+- **Why:** it will be used by people new to cubes, including a 7-year-old. "Half turn" was missed, and "clockwise" and the codes were confusing.
+- One instruction as seen from the front ("Turn the bottom row to the right"), a ×2 badge, a "white on top, green facing you" reminder, and one button: "Done, next move". Scramble and Solve only show when there is no solution to follow.
+- Codes stay, with the current one explained (`CodeStrip`). Autoplay and the speed slider are removed.
+- **Parked:** "My cube looks different" recovery; shorter solutions.
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)
@@ -501,11 +507,11 @@ Principle: **a dark, quiet stage — the cube is the only colorful thing on scre
 
 **Rules:**
 1. The accent is violet BECAUSE no Rubik's cube contains violet — an interface highlight can never be mistaken for a sticker. Never use any of the six sticker colors to convey UI meaning (progress, buttons, states). Amber dashed outline is the sole exception, reserved for low-confidence scan cells.
-2. Move notation is ALWAYS monospace. The current-move card (large notation + plain-language sentence + rotation-direction icon) is the app's signature element — present in every solve view.
+2. Move notation is ALWAYS monospace. The plain-language instruction is the signature element of every solve view; the codes sit in a strip below it with the current one explained (amended 2027-01-01, PR-35).
 3. Rotation cues (PR-23 halos) render in the accent violet, never in face colors.
 4. Microcopy is encouraging and never blames the user. Drift recovery language: "Looks like the cube took a different path — no problem, here's the way from where you are." No error styling for drift; it is a normal, supported flow.
 5. Layout: desktop = cube stage left, control panel right; mobile = cube top, controls bottom sheet-style. Scan screen: instruction above camera, 3×3 guide centered, mini unfolded-cube progress + capture control below.
 6. **Natural cube view (PR-06):** the solve view always shows one solid cube in three-quarter view — exactly three faces visible (Up + Front + Right by default), all faces sharing edges, matching how a person actually holds a cube. Never an exploded, detached, or unfolded rendering in any solve/playback view. The flat unfolded layout is reserved strictly for the manual editor (PR-10) and scan progress mini-map (PR-14).
 7. **The cube never swings round (amended 2027-01-01, PR-34).** White stays on top and green in front for the whole solve. Moves on the hidden sides (B, D, L) are explained on the part of the moving row that can be seen. _Was: auto-orbit to the hidden side, which only happened after "I did it" and left half of all moves with no visible arrow._
 8. **Move guidance stack (amended 2027-01-01 with the delivery manager, after testing on a real cube):** dim everything static → violet outline around the moving row → one big arrow along it, with dark and white edges → the row slowly repeats the turn → plain words from the user's point of view. Double turns are shown as two turns with a teal ×2. Each layer must work alone; no hand illustrations or voice prompts.
-9. **Follow mode is the default** everywhere a solution plays. The app never advances a move without "I did it" in follow mode; autoplay exists only as explicit watch mode. Target comprehension level: a 7-year-old following along with a real cube.
+9. **The user sets the pace** everywhere a solution plays. The app never moves on without "Done, next move"; the repeating demo replaces the old watch mode (amended 2027-01-01, PR-35). Target comprehension level: a 7-year-old following along with a real cube.
