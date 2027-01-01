@@ -7,6 +7,7 @@ import {
   LOW_CONFIDENCE_COLOR,
   STAGE_COLOR,
   STICKER_COLORS,
+  UNIMPORTANT_COLOR,
   dimColor,
 } from './colors'
 import { buildArrow } from './arrowGeometry'
@@ -26,9 +27,7 @@ import {
   type CubeletCoord,
   type LocalFace,
 } from './cubeletMap'
-
-const CUBELET_SIZE = 0.95
-const SPACING = 1.02
+import { CAMERA_DISTANCE, CAMERA_FOV, CUBELET_SIZE, SPACING } from './stickerOnScreen'
 
 // BoxGeometry's material group order is [+x, -x, +y, -y, +z, -z], which is
 // exactly the px/nx/py/ny/pz/nz order cubeletMap.ts uses for LocalFace.
@@ -175,8 +174,8 @@ export class CubeRenderer {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 
     this.scene = new THREE.Scene()
-    this.camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100)
-    this.camera.position.set(0, 0, 9)
+    this.camera = new THREE.PerspectiveCamera(CAMERA_FOV, 1, 0.1, 100)
+    this.camera.position.set(0, 0, CAMERA_DISTANCE)
 
     this.cubeGroup = new THREE.Group()
     this.scene.add(this.cubeGroup)
@@ -210,6 +209,7 @@ export class CubeRenderer {
     this.animationFrame = requestAnimationFrame(this.renderFrame)
   }
 
+  /** A lesson can put `UNIMPORTANT` in place of a sticker's letter to show it gray. */
   setState(facelets: FaceletString): void {
     for (const cubelet of this.cubelets) {
       for (const [localFace, sticker] of Object.entries(cubelet.stickers) as [
@@ -219,7 +219,7 @@ export class CubeRenderer {
         this.setSticker(
           cubelet,
           localFace,
-          STICKER_COLORS[faceletAt(facelets, sticker.face, sticker.index)],
+          STICKER_COLORS[faceletAt(facelets, sticker.face, sticker.index)] ?? UNIMPORTANT_COLOR,
         )
       }
     }

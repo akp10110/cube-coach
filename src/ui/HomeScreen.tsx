@@ -27,10 +27,11 @@ export interface HomeScreenProps {
   onScanCube: () => void
   onEditColors: () => void
   onPractice: () => void
+  onLearn: () => void
 }
 
 /** The start page: says what the app does and offers one obvious way in. */
-export function HomeScreen({ onScanCube, onEditColors, onPractice }: HomeScreenProps) {
+export function HomeScreen({ onScanCube, onEditColors, onPractice, onLearn }: HomeScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   useEffect(() => {
@@ -62,6 +63,9 @@ export function HomeScreen({ onScanCube, onEditColors, onPractice }: HomeScreenP
           </button>
           <button className="btn-secondary btn-second" onClick={onEditColors}>
             Enter colors by hand
+          </button>
+          <button className="btn-secondary btn-second" onClick={onLearn}>
+            Learn to solve it yourself
           </button>
           <ul className="home-steps">
             {STEPS.map(({ label, icon }) => (
