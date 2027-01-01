@@ -464,6 +464,12 @@ export function isSolved(s: FaceletString): boolean;
 - Codes stay, with the current one explained (`CodeStrip`). Autoplay and the speed slider are removed.
 - **Parked:** "My cube looks different" recovery; shorter solutions.
 
+#### ☑ PR-36 `[S]` Scan steps a child can follow
+- **Why:** "Show white, with blue on top" was not understood: a mixed cube has no white side. A wall in view was called "the white side again", and the sixth photo vanished before it could be checked.
+- Two steps with a picture, always naming the sticker "in the middle". A wrong side is only reported after tapping Capture, and never replaces the instruction.
+- Every side, the last one and single rescans included, stays on screen until the user moves on.
+- **Left out:** hiding the live colors until a cube is in view. The test cube has white plastic, so white stickers show no lines to detect, and a pale wall looks the same.
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)

@@ -10,11 +10,10 @@ describe('CAPTURE_ORDER', () => {
 })
 
 describe('faceProgress', () => {
-  it('stays on the captured face until the user moves on', () => {
-    // Capturing the fourth face used to jump straight to "Face 5 of 6".
-    expect(faceProgress('D', false)).toBe('Face 4 of 6')
-    expect(faceProgress('D', true)).toBe('Face 4 of 6 · captured')
-    expect(faceProgress('L', false)).toBe('Face 5 of 6')
+  it('counts the side on screen in capture order', () => {
+    expect(faceProgress('U')).toBe('Side 1 of 6')
+    expect(faceProgress('D')).toBe('Side 4 of 6')
+    expect(faceProgress('B')).toBe('Side 6 of 6')
   })
 })
 
