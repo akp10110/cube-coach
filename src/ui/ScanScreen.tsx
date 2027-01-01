@@ -148,7 +148,7 @@ export function ScanScreen({
                 : "Allow camera access for this site in your browser's settings, then reload the page."}
             </p>
             <button className="btn-primary" onClick={onEnterColorsManually}>
-              Enter colors manually instead
+              Enter colors by hand instead
             </button>
           </div>
         ) : isComplete ? (

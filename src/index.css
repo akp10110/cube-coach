@@ -103,9 +103,27 @@ body {
   flex: 1.1;
   min-width: 280px;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 24px 12px;
+}
+
+/* What the picture shows, and a turn on request. */
+.cube-label {
+  margin: 6px 0 8px;
+  font-size: 14px;
+  color: #c6cad2;
+}
+
+.btn-show {
+  padding: 8px 18px;
+  border: 1px solid var(--cc-accent);
+  border-radius: 12px;
+  background: none;
+  color: var(--cc-accent-text);
+  font-size: 15px;
+  cursor: pointer;
 }
 
 .cube-picture {
@@ -153,7 +171,7 @@ body {
 
   /* Leaves room for the main button without scrolling on a short phone. */
   .cube-picture {
-    max-width: min(420px, 42svh);
+    max-width: min(420px, 36svh);
   }
 
   .control-panel {
@@ -474,12 +492,6 @@ body {
   margin: 0 0 16px;
 }
 
-.actions {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 10px;
-}
-
 .hint {
   margin: 8px 0 0;
   font-size: 12px;
@@ -506,6 +518,82 @@ body {
   text-align: center;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* Start page. */
+.home-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 16px 20px 24px;
+}
+
+.home-cube {
+  flex: 1 1 280px;
+  text-align: center;
+}
+
+.home-cube canvas {
+  width: min(340px, 100%, 34svh);
+  aspect-ratio: 1;
+  touch-action: none;
+}
+
+.home-panel {
+  flex: 1 1 280px;
+}
+
+.home-panel h1 {
+  margin: 0;
+  font-size: 27px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.home-panel > p {
+  margin: 6px 0 16px;
+  color: var(--cc-text-2);
+}
+
+.icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-second {
+  margin-top: 10px;
+  padding: 14px;
+  font-size: 16px;
+}
+
+.home-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 18px 0 8px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  text-align: center;
+  color: #c6cad2;
+}
+
+.home-steps li {
+  padding: 10px 4px;
+  border-radius: 10px;
+  background: var(--cc-surface);
+}
+
+.home-steps .icon {
+  display: block;
+  margin: 0 auto 4px;
+  color: var(--cc-accent-text);
 }
 
 /* PR-10: unfolded cube editor (design-mocks.html screen 5). */

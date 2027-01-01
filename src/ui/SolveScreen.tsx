@@ -5,25 +5,27 @@ import { describeLayer } from './describeLayer'
 import { useSolveSession } from './useSolveSession'
 
 export interface SolveScreenProps {
-  /** Cube state to start the session from (PR-10 hand-off from the manual
-   *  editor); defaults to SOLVED inside `useSolveSession`. */
-  initialState?: FaceletString
-  /** Present when the app can navigate to the manual editor (PR-10). */
-  onEditColors?: () => void
-  /** Present when the app can navigate to the camera scan screen (PR-12). */
-  onScanCube?: () => void
+  /** The cube to solve: scanned, entered by hand, or a practice one. */
+  initialState: FaceletString
+  onScanCube: () => void
+  onHome: () => void
+}
+
+const DEMO_LABELS = {
+  before: 'Your cube should look like this now',
+  turning: 'Watch the turn',
+  after: 'After the turn',
 }
 
 /** The solve screen. While a solution is being followed it shows only what
  *  the next turn needs: the cube, one instruction and one button (made for
- *  a 7-year-old, tasks.md section 9 rule 9). Scramble and Solve appear only
- *  when there is no solution to follow, so a stray tap can't lose it. */
-export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScreenProps) {
+ *  a 7-year-old, tasks.md section 9 rule 9). */
+export function SolveScreen({ initialState, onScanCube, onHome }: SolveScreenProps) {
   const {
     attachCanvas,
-    demoCount,
+    demoStep,
+    alreadySolved,
     solverReady,
-    isScrambling,
     isSolving,
     solveError,
     solverMoveCount,
@@ -31,28 +33,23 @@ export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScr
     cursorInSolution,
     currentMove,
     isSolved,
-    canScramble,
     canSolve,
-    onScramble,
     onSolve,
     onDone,
+    onShowTurn,
     onGoBack,
   } = useSolveSession(initialState)
 
   const description = currentMove ? describeLayer(currentMove) : null
   const total = solutionMoves.length
 
-  const pillText = isScrambling
-    ? 'Scrambling…'
-    : isSolving
-      ? 'Solving…'
-      : currentMove
-        ? `Move ${cursorInSolution + 1} of ${total}`
-        : solverMoveCount !== null && isSolved
-          ? `Solved in ${solverMoveCount} moves`
-          : solverReady
-            ? 'Ready'
-            : 'Preparing solver…'
+  const pillText = isSolving
+    ? 'Solving…'
+    : currentMove
+      ? `Move ${cursorInSolution + 1} of ${total}`
+      : isSolved && solverMoveCount !== null
+        ? `Solved in ${solverMoveCount} moves`
+        : 'Ready'
 
   return (
     <main className="app-shell">
@@ -72,10 +69,20 @@ export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScr
             <canvas ref={attachCanvas} />
             {description?.twice && (
               <span className="turn-count" aria-hidden="true">
-                {demoCount || '×2'}
+                {demoStep.count || '×2'}
               </span>
             )}
           </div>
+          {description && (
+            <>
+              <p className="cube-label" aria-live="polite">
+                {DEMO_LABELS[demoStep.phase]}
+              </p>
+              <button className="btn-show" onClick={onShowTurn}>
+                <span aria-hidden="true">▶</span> Show me the turn
+              </button>
+            </>
+          )}
         </div>
 
         <div className="control-panel">
@@ -139,35 +146,26 @@ export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScr
                 <p>
                   {isSolved
                     ? 'You solved it!'
-                    : canSolve
-                      ? 'Your cube is ready. Tap Solve.'
-                      : 'Scan your cube, or tap Scramble to try one.'}
+                    : alreadySolved
+                      ? 'This cube is already solved!'
+                      : 'Your cube is ready.'}
                 </p>
               </div>
 
-              <div className="actions">
-                <button className="btn-secondary" onClick={onScramble} disabled={!canScramble}>
-                  Scramble
+              {isSolved || alreadySolved ? (
+                <button className="btn-primary btn-done" onClick={onScanCube}>
+                  Scan another cube
                 </button>
-                <button className="btn-primary" onClick={onSolve} disabled={!canSolve}>
-                  Solve
+              ) : (
+                <button className="btn-primary btn-done" onClick={onSolve} disabled={!canSolve}>
+                  {solverReady || solveError ? 'Solve' : 'Getting ready…'}
                 </button>
-              </div>
-
-              {!solverReady && !solveError && <p className="hint">Preparing solver…</p>}
+              )}
               {solveError && <p className="solve-error">{solveError}</p>}
+              <button className="btn-link" onClick={onHome}>
+                Back to the start
+              </button>
             </>
-          )}
-
-          {!description && onScanCube && (
-            <button className="btn-link" onClick={onScanCube}>
-              Scan my cube
-            </button>
-          )}
-          {!description && onEditColors && (
-            <button className="btn-link" onClick={onEditColors}>
-              Enter colors manually
-            </button>
           )}
         </div>
       </div>
@@ -175,11 +173,9 @@ export function SolveScreen({ initialState, onEditColors, onScanCube }: SolveScr
       {description && (
         <>
           <CodeStrip moves={solutionMoves} current={cursorInSolution} />
-          {onScanCube && (
-            <button className="btn-link start-over" onClick={onScanCube}>
-              Start over with a new scan
-            </button>
-          )}
+          <button className="btn-link start-over" onClick={onScanCube}>
+            Start over with a new scan
+          </button>
         </>
       )}
     </main>

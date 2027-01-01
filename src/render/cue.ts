@@ -2,7 +2,7 @@ import type { Face, Move } from '../core/types'
 
 /**
  * Pure geometry and timing for the move-guidance cue (tasks.md section 9
- * rules 7/8): where the arrow runs and how the demo repeats.
+ * rules 7/8): where the arrow runs and how the demo plays.
  * `MOVE_AXIS`/`angleForMove` are the single source of truth for a move's
  * rotation axis/direction; tests hold the arrow to them.
  */
@@ -81,32 +81,45 @@ export function arrowPath(move: Move): ArcPoint[] {
   return move.endsWith("'") ? path.reverse() : path
 }
 
-const DEMO_WAIT_MS = 1000
 const DEMO_TURN_MS = 1100
-const DEMO_PAUSE_MS = 600
-const DEMO_HOLD_MS = 1500
+const DEMO_PAUSE_MS = 400
+const DEMO_HOLD_MS = 1400
+const DEMO_FADE_MS = 600
+
+/** 'before' shows the cube as it is now, 'after' how it looks once turned. */
+export type DemoPhase = 'before' | 'turning' | 'after'
 
 export interface DemoFrame {
   /** Quarter turns done so far, 0..2, eased. */
   quarters: number
-  /** Which turn of a double is being shown; 0 before it starts and for
-   *  single turns. */
+  /** Which turn of a double is being shown; 0 otherwise. */
   count: 0 | 1 | 2
+  phase: DemoPhase
+  /** Of the whole picture, for fading back to where it started. */
+  opacity: number
+  done: boolean
 }
 
-/** The repeating demo of an upcoming move, `elapsedMs` after it appeared.
- *  A double turn is two separate turns with a pause, so it can be counted. */
+/** One showing of an upcoming move, `elapsedMs` after it was asked for. A
+ *  double is two separate turns with a pause, so it can be counted. It
+ *  fades back at the end: turning back would look like one more move. */
 export function demoFrame(move: Move, elapsedMs: number): DemoFrame {
-  const double = move.endsWith('2')
-  const second = DEMO_WAIT_MS + DEMO_TURN_MS + DEMO_PAUSE_MS
-  const length = (double ? second : DEMO_WAIT_MS) + DEMO_TURN_MS + DEMO_HOLD_MS
-  const t = elapsedMs % length
+  const turns = move.endsWith('2') ? 2 : 1
+  const second = DEMO_TURN_MS + DEMO_PAUSE_MS
+  const turnedAt = turns === 2 ? second + DEMO_TURN_MS : DEMO_TURN_MS
+  const fade = Math.max(0, Math.min(1, (elapsedMs - turnedAt - DEMO_HOLD_MS) / DEMO_FADE_MS))
+  if (fade >= 0.5) {
+    return { quarters: 0, count: 0, phase: 'before', opacity: 2 * fade - 1, done: fade === 1 }
+  }
   const turned = (start: number): number => {
-    const k = Math.max(0, Math.min(1, (t - start) / DEMO_TURN_MS))
+    const k = Math.max(0, Math.min(1, (elapsedMs - start) / DEMO_TURN_MS))
     return k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2
   }
   return {
-    quarters: turned(DEMO_WAIT_MS) + (double ? turned(second) : 0),
-    count: !double || t < DEMO_WAIT_MS ? 0 : t < second ? 1 : 2,
+    quarters: turned(0) + (turns === 2 ? turned(second) : 0),
+    count: turns === 1 ? 0 : elapsedMs < second ? 1 : 2,
+    phase: elapsedMs < turnedAt ? 'turning' : 'after',
+    opacity: 1 - 2 * fade,
+    done: false,
   }
 }
