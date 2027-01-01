@@ -484,6 +484,12 @@ Lessons for a complete beginner, agreed from a clickable mockup. Changes to the 
 - `LessonCube` is the app's 3D cube with gray stickers (`UNIMPORTANT`) and marks placed by `stickerOnScreen`.
 - **Out of scope:** saving progress between visits (D8).
 
+#### ☑ PR-39 `[O]` Step 1: daisy and white cross on the learner's own cube
+- `turnOver` gives the cube as held with yellow on top. `planDaisy`/`planCross` plan each white edge and the reason for every turn; tested on 1,000 mixed cubes, and on a half-finished cross after a new scan. Always four petals, so the cube matches the goal picture.
+- `FollowTurns` is the lesson screen later steps reuse: one turn, why, "Show me the turn", "Done, next turn".
+- PR-16's `whiteCross.ts` solves with white on top and now only serves the dev demo. PR-17 to 20 should plan from a turned-over cube like `daisy.ts` does.
+- **Later:** "Try it from memory" and choosing the next turn yourself (practice PR).
+
 ---
 
 ## 10. Risk register (architect's notes to implementers)

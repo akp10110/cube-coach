@@ -6,11 +6,20 @@ export interface LessonShellProps {
   picture?: ReactNode
   backLabel: string
   onBack: () => void
+  /** Below everything else, for whoever wants it. */
+  footer?: ReactNode
   children: ReactNode
 }
 
 /** The frame around every learning screen: picture, words, a way back. */
-export function LessonShell({ progress, picture, backLabel, onBack, children }: LessonShellProps) {
+export function LessonShell({
+  progress,
+  picture,
+  backLabel,
+  onBack,
+  footer,
+  children,
+}: LessonShellProps) {
   return (
     <main className="app-shell">
       <header className="app-header">
@@ -31,6 +40,7 @@ export function LessonShell({ progress, picture, backLabel, onBack, children }: 
           </button>
         </div>
       </div>
+      {footer}
     </main>
   )
 }

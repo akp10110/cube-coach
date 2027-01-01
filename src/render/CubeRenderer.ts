@@ -341,6 +341,27 @@ export class CubeRenderer {
     this.returnToGuideView()
   }
 
+  /** Turns the whole cube over, front staying in front, then shows `nextState`. */
+  async turnOver(nextState: FaceletString, durationMs: number): Promise<void> {
+    this.setCue(null)
+    const start = performance.now()
+    await new Promise<void>((resolve) => {
+      const step = (): void => {
+        const t = Math.min(1, (performance.now() - start) / durationMs)
+        if (this.disposed || t >= 1) {
+          resolve()
+          return
+        }
+        this.cubeGroup.rotation.z = Math.PI * easeInOutQuad(t)
+        requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    })
+    if (this.disposed) return
+    this.cubeGroup.rotation.z = 0
+    this.setState(nextState)
+  }
+
   /** Shows the cued move once. Only ever on request: the still picture is
    *  what the user compares with their own cube. */
   playDemo(): void {

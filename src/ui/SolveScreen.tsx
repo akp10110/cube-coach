@@ -1,6 +1,7 @@
 import type { FaceletString } from '../core/types'
 import { STICKER_COLORS } from '../render/colors'
 import { CodeStrip } from './CodeStrip'
+import { DEMO_LABELS } from './demoLabels'
 import { describeLayer } from './describeLayer'
 import { useSolveSession } from './useSolveSession'
 
@@ -9,12 +10,6 @@ export interface SolveScreenProps {
   initialState: FaceletString
   onScanCube: () => void
   onHome: () => void
-}
-
-const DEMO_LABELS = {
-  before: 'Your cube should look like this now',
-  turning: 'Watch the turn',
-  after: 'After the turn',
 }
 
 /** The solve screen. While a solution is being followed it shows only what
