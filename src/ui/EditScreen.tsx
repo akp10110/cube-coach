@@ -21,6 +21,8 @@ export interface ReviewPhoto {
 export interface EditScreenProps {
   /** Called with the validated cube state once the user confirms it. */
   onSolveThisCube: (state: FaceletString) => void
+  /** What the main button says, when the cube isn't going to be solved for them. */
+  doneLabel?: string
   /** PR-15: seed the editor from a scanned cube instead of SOLVED. */
   initialState?: FaceletString
   /** Stickers the scan was unsure about, to confirm one by one. Outlined
@@ -48,6 +50,7 @@ export interface EditScreenProps {
  *  most useful problem gates "Solve this cube". */
 export function EditScreen({
   onSolveThisCube,
+  doneLabel = 'Solve this cube',
   initialState,
   lowConfidencePositions,
   onRescanFace,
@@ -217,7 +220,7 @@ export function EditScreen({
           ))}
 
         <button className="btn-primary" disabled={!solvable} onClick={() => onSolveThisCube(state)}>
-          Solve this cube
+          {doneLabel}
         </button>
       </div>
     </main>

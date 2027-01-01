@@ -11,12 +11,13 @@ import { EditScreen } from './ui/EditScreen'
 import { HomeScreen } from './ui/HomeScreen'
 import { LearnPath } from './ui/learn/LearnPath'
 import { MeetYourCube } from './ui/learn/MeetYourCube'
+import { WhiteCross } from './ui/learn/WhiteCross'
 import { ScanScreen } from './ui/ScanScreen'
 import { SolveScreen } from './ui/SolveScreen'
 import { reviewToFaces } from './ui/reviewFaces'
 import { useScanSession } from './ui/useScanSession'
 
-type Screen = 'home' | 'solve' | 'edit' | 'scan' | 'review' | 'learn' | 'meet'
+type Screen = 'home' | 'solve' | 'edit' | 'scan' | 'review' | 'learn' | 'meet' | 'cross'
 
 /** Resumes wherever a persisted scan left off (PR-15): mid-scan faces send
  *  the user back to scanning the rest; a full 6-face session goes straight
@@ -35,6 +36,21 @@ function App() {
   const [photos, setPhotos] = useState<Partial<Record<Face, ReviewPhoto>>>({})
   const [solveState, setSolveState] = useState<FaceletString>(SOLVED)
   const [hasMetCube, setHasMetCube] = useState(false)
+  const [hasMadeCross, setHasMadeCross] = useState(false)
+  // The cube being learned on; also says what a scan is for.
+  const [isLearning, setIsLearning] = useState(false)
+  const [lessonCube, setLessonCube] = useState<FaceletString | null>(null)
+
+  /** A checked cube goes to the lesson that asked for it, or gets solved. */
+  function takeCube(state: FaceletString) {
+    if (isLearning) {
+      setLessonCube(state)
+      setScreen('cross')
+    } else {
+      setSolveState(state)
+      setScreen('solve')
+    }
+  }
 
   if (screen === 'scan') {
     const remaining = CAPTURE_ORDER.filter((face) => !scanSession.session.faces[face])
@@ -78,9 +94,9 @@ function App() {
         onSolveThisCube={(state) => {
           scanSession.clearSession()
           setPhotos({})
-          setSolveState(state)
-          setScreen('solve')
+          takeCube(state)
         }}
+        doneLabel={isLearning ? 'Start the lesson' : undefined}
       />
     )
   }
@@ -88,10 +104,8 @@ function App() {
   if (screen === 'edit') {
     return (
       <EditScreen
-        onSolveThisCube={(state) => {
-          setSolveState(state)
-          setScreen('solve')
-        }}
+        onSolveThisCube={takeCube}
+        doneLabel={isLearning ? 'Start the lesson' : undefined}
       />
     )
   }
@@ -100,8 +114,17 @@ function App() {
     return (
       <LearnPath
         hasMetCube={hasMetCube}
+        hasMadeCross={hasMadeCross}
         onMeetCube={() => setScreen('meet')}
-        onHome={() => setScreen('home')}
+        onWhiteCross={() => {
+          setLessonCube(null)
+          setIsLearning(true)
+          setScreen('cross')
+        }}
+        onHome={() => {
+          setIsLearning(false)
+          setScreen('home')
+        }}
       />
     )
   }
@@ -111,6 +134,22 @@ function App() {
       <MeetYourCube
         onFinish={() => {
           setHasMetCube(true)
+          setScreen('learn')
+        }}
+        onLeave={() => setScreen('learn')}
+      />
+    )
+  }
+
+  if (screen === 'cross') {
+    return (
+      <WhiteCross
+        cube={lessonCube}
+        onScanCube={() => setScreen('scan')}
+        onEditColors={() => setScreen('edit')}
+        onPractice={() => setLessonCube(applyMoves(SOLVED, randomScramble()))}
+        onFinish={() => {
+          setHasMadeCross(true)
           setScreen('learn')
         }}
         onLeave={() => setScreen('learn')}
